@@ -1,0 +1,11 @@
+.money-example{margin:16px 0;padding:18px;background:#f1f7fa;border-radius:16px}
+.money-example h3{margin:0 0 12px}
+.example-row{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:9px 0}
+.example-track{grid-column:1/-1;height:9px;border-radius:8px;background:#dae6ef;overflow:hidden}
+.example-track i{display:block;height:100%;border-radius:inherit;background:#346997}
+.example-track .tone-1{background:#329597}
+.money-example figcaption{font-size:.9rem;color:#40546a;margin-top:10px}
+.example-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:10px}
+fieldset:has([data-field=dream]){display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+fieldset:has([data-field=dream]) label{display:flex;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;cursor:pointer}
+fieldset:has([data-field=dream]) label:has(:checked){background:#e4f3f3;border-color:#338988}

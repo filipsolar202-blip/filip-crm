@@ -24,11 +24,8 @@ Object.assign(window.InsuranceForms, {
   "investment-first": {
     "title": "Investice · první představa",
     "steps": [
-      "Kontakt",
-      "Můj cíl",
-      "Kolik a na jak dlouho",
-      "Jak snáším nejistotu",
-      "Moje odpovědi"
+      "Moje přání a peníze",
+      "Když cena klesne"
     ],
     "fields": [
       {
@@ -45,40 +42,72 @@ Object.assign(window.InsuranceForms, {
         "step": 0
       },
       {
+        "id": "dream",
+        "label": "Co by mi udělalo radost nebo přineslo klid?",
+        "type": "checks",
+        "options": [
+          [
+            "home",
+            "🏠 Vlastní bydlení"
+          ],
+          [
+            "trip",
+            "🌍 Velká cesta"
+          ],
+          [
+            "family",
+            "🎓 Pomoc dětem"
+          ],
+          [
+            "time",
+            "🌱 Méně práce ve stáří"
+          ],
+          [
+            "cushion",
+            "☂️ Peníze pro případ nouze"
+          ],
+          [
+            "unsure",
+            "💭 Ještě hledám inspiraci"
+          ]
+        ],
+        "step": 0
+      },
+      {
         "id": "goal",
-        "label": "Na co si chci našetřit?",
+        "label": "Mám jiné přání?",
         "type": "text",
-        "step": 1
+        "step": 0
       },
       {
         "id": "target",
-        "label": "Kolik má můj cíl stát (Kč)?",
+        "label": "Kolik by moje přání asi stálo? (Kč, stačí odhad)",
         "type": "number",
-        "step": 1
+        "step": 0
       },
       {
         "id": "start",
-        "label": "Kolik můžu dát stranou hned (Kč)?",
+        "label": "Kdybych začal/a dnes, kolik korun můžu použít z úspor?",
         "type": "number",
-        "step": 2
+        "step": 0
       },
       {
         "id": "monthly",
-        "label": "Kolik můžu odkládat každý měsíc (Kč)?",
+        "label": "Kolik korun mi může každý měsíc po zaplacení účtů zbýt na moje přání?",
         "type": "number",
-        "step": 2
+        "step": 0
       },
       {
         "id": "years",
         "label": "Za kolik let budu peníze potřebovat?",
         "type": "number",
-        "step": 2
+        "step": 0
       },
       {
         "id": "reserve",
         "label": "Mám peníze stranou pro nečekané výdaje?",
         "type": "select",
-        "step": 3,
+        "step": 1,
         "options": [
           [
             "1",
@@ -95,10 +124,34 @@ Object.assign(window.InsuranceForms, {
         ]
       },
       {
-        "id": "drop",
-        "label": "Ze 100 000 Kč je teď 80 000 Kč. Co udělám?",
+        "id": "feeling",
         "type": "select",
-        "step": 3,
+        "label": "Jak bych se při takovém poklesu cítil/a?",
+        "options": [
+          [
+            "calm",
+            "V klidu"
+          ],
+          [
+            "uneasy",
+            "Bylo by mi to nepříjemné"
+          ],
+          [
+            "worried",
+            "Měl/a bych velký strach"
+          ],
+          [
+            "unsure",
+            "Zatím nevím"
+          ]
+        ],
+        "step": 1
+      },
+      {
+        "id": "drop",
+        "label": "Představím si, že moje investice dočasně klesla ze 100 000 Kč na 80 000 Kč. Co bych udělal/a?",
+        "type": "select",
+        "step": 1,
         "options": [
           [
             "1",
@@ -122,7 +175,7 @@ Object.assign(window.InsuranceForms, {
         "id": "priority",
         "label": "Co je pro mě důležitější?",
         "type": "select",
-        "step": 3,
+        "step": 1,
         "options": [
           [
             "1",
@@ -148,11 +201,8 @@ Object.assign(window.InsuranceForms, {
   "life-first": {
     "title": "Životní pojištění · co chci chránit",
     "steps": [
-      "Kontakt",
-      "Koho chráním",
-      "Když příjem vypadne",
-      "Co chci zachovat",
-      "Moje odpovědi"
+      "Kdo je u nás doma",
+      "Co by nám při nemoci chybělo"
     ],
     "fields": [
       {
@@ -169,64 +219,24 @@ Object.assign(window.InsuranceForms, {
         "step": 0
       },
       {
-        "id": "why",
-        "label": "Co mě přivedlo k úvaze o pojištění?",
-        "type": "text",
-        "step": 1
-      },
-      {
-        "id": "family",
-        "label": "Kdo počítá s mým příjmem?",
-        "type": "text",
-        "step": 1
-      },
-      {
-        "id": "gap",
-        "label": "Kdybych dlouho nemohl/a pracovat, kolik by doma každý měsíc chybělo (Kč)?",
+        "id": "adults",
+        "label": "Kolik dospělých u nás doma žije, včetně mě?",
         "type": "number",
-        "step": 2
+        "count": true,
+        "step": 0
       },
       {
-        "id": "months",
-        "label": "Na kolik měsíců by nám vystačily úspory?",
+        "id": "children",
+        "label": "Kolik dětí u nás doma žije?",
         "type": "number",
-        "step": 2
-      },
-      {
-        "id": "debt",
-        "label": "Kolik ještě potřebujeme splatit na úvěrech (Kč)?",
-        "type": "number",
-        "step": 2
-      },
-      {
-        "id": "assets",
-        "label": "Kdyby úspory došly, připadal by v úvahu prodej majetku?",
-        "type": "select",
-        "step": 3,
-        "options": [
-          [
-            "1",
-            "Ano"
-          ],
-          [
-            "2",
-            "Jen kdyby nebyla jiná možnost"
-          ],
-          [
-            "3",
-            "Ne"
-          ],
-          [
-            "4",
-            "Nevím"
-          ]
-        ]
+        "count": true,
+        "step": 0
       },
       {
         "id": "risk",
         "label": "Čeho se obávám nejvíc?",
         "type": "select",
-        "step": 3,
+        "step": 0,
         "options": [
           [
             "1",
@@ -247,10 +257,64 @@ Object.assign(window.InsuranceForms, {
         ]
       },
       {
+        "id": "gap",
+        "label": "Kdybych dlouho nemohl/a pracovat, kolik by doma každý měsíc chybělo (Kč)?",
+        "type": "number",
+        "step": 1
+      },
+      {
+        "id": "months",
+        "label": "Na kolik měsíců by nám vystačily úspory?",
+        "type": "number",
+        "step": 1
+      },
+      {
+        "id": "debt",
+        "label": "Kolik ještě potřebujeme splatit na úvěrech (Kč)?",
+        "type": "number",
+        "step": 1
+      },
+      {
+        "id": "assets",
+        "label": "Kdyby úspory došly, připadal by v úvahu prodej majetku?",
+        "type": "select",
+        "step": 1,
+        "options": [
+          [
+            "1",
+            "Ano"
+          ],
+          [
+            "2",
+            "Jen kdyby nebyla jiná možnost"
+          ],
+          [
+            "3",
+            "Ne"
+          ],
+          [
+            "4",
+            "Nevím"
+          ]
+        ]
+      },
+      {
         "id": "protect",
         "label": "Co bych chtěl/a rodině zachovat?",
         "type": "text",
-        "step": 3
+        "step": 1
+      },
+      {
+        "id": "why",
+        "label": "Co mě přivedlo k úvaze o pojištění?",
+        "type": "text",
+        "step": -1
+      },
+      {
+        "id": "family",
+        "label": "Kdo počítá s mým příjmem?",
+        "type": "text",
+        "step": -1
       }
     ],
     "documents": ""
