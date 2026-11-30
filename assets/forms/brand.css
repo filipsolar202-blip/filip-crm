@@ -1,0 +1,25 @@
+.form-brand-name::before { content: "FairLife"; }
+html[data-brand="mantra"] .form-brand-name::before { content: "Mantra"; }
+html[data-brand="mantra"] {
+  --ink: #272151;
+  --blue: #37309a;
+  --surface: #faf8ff;
+  --line: #dad6eb;
+}
+html[data-brand="mantra"] body {
+  color: #28234e;
+  background: #f5f3fa;
+  accent-color: #37309a;
+}
+html[data-brand="mantra"] :is(header strong, header b, h1, h2, .q-question legend) { color: #27218b; }
+html[data-brand="mantra"] :is(button.primary, .q-steps button[aria-current="step"], .progress i) {
+  background: #37309a;
+  border-color: #37309a;
+  color: white;
+}
+html[data-brand="mantra"] :is(.q-card, .q-question, .q-choice:has(input:checked)) {
+  background: #faf8ff;
+  border-color: #d5d1e7;
+}
+html[data-brand="mantra"] header { border-bottom: 3px solid #e41493; }
+.family-mantra { color: #27218b; font-size: 2rem; font-weight: 800; }

@@ -6,6 +6,7 @@ window.ClientMailTemplates=(()=>{
   investments:['Investiční plán podle Vašich cílů','Investiční plán podle Tvých cílů','abych mohl připravit investiční plán, potřebuji vědět, na co mají peníze sloužit, kdy je budete potřebovat a jak velké výkyvy zvládnete. Odpovědi spolu projdeme.','abych mohl připravit investiční plán, potřebuji vědět, na co mají peníze sloužit, kdy je budeš potřebovat a jak velké výkyvy zvládneš. Odpovědi spolu projdeme.'],
   life:['Připravíme životní pojištění podle Vaší situace','Připravíme životní pojištění podle Tvé situace','abych mohl připravit vhodné životní pojištění, potřebuji znát pár informací o rodině, příjmech a současném zajištění.'],
   family:['Připravíme přehled majetku a další plán','Připravíme přehled majetku a další plán','abych mohl připravit přehled majetku a návrh dalšího postupu, potřebuji znát pár informací o rodině, majetku a závazcích.'],
+  consumer:['Podklady ke spotřebitelskému úvěru','Podklady ke spotřebitelskému úvěru','abych mohl porovnat možnosti spotřebitelského úvěru, potřebuji znát požadovanou částku, příjmy a současné splátky.'],
   loans:['Připravíme možnosti financování','Připravíme možnosti financování','abych mohl porovnat vhodné možnosti financování, potřebuji znát pár informací o plánovaném záměru, příjmech a současných závazcích.'],
   car:['Připravíme pojištění Vašeho auta','Připravíme pojištění Tvého auta','abych mohl navrhnout vhodné pojištění auta, potřebuji znát pár informací o vozidle, jeho využití a požadovaném krytí.'],
   property:['Připravíme pojištění Vašeho bydlení','Připravíme pojištění Tvého bydlení','abych mohl navrhnout vhodné pojištění nemovitosti a domácnosti, potřebuji znát pár informací o bydlení, jeho hodnotě a vybavení.'],
@@ -16,10 +17,10 @@ window.ClientMailTemplates=(()=>{
  };
  function build({formId,tone='formal',url='',anniversary=false,product=''}){
   const t=topics[formId];if(!t)throw Error('Pro tento formulář zatím není e-mailová šablona.');
-  const informal=tone==='informal',insurance=!['loans','family','claims','investments'].includes(formId);
+  const informal=tone==='informal',insurance=!['loans','consumer','family','claims','investments'].includes(formId);
   const greeting=informal?'Ahoj,':'Dobrý den,';
   let intro=(informal?(t[3]||t[2]):t[2]).replace(/^abych mohl/,informal?'abych Ti mohl':'abych Vám mohl'),subject=t[informal?1:0];
-  if(anniversary){subject='Kontrola smlouvy'+(product?' – '+product:'');intro=informal?'rád bych s Tebou zkontroloval, zda smlouva stále odpovídá Tvé aktuální situaci.':'rád bych s Vámi zkontroloval, zda smlouva stále odpovídá Vaší aktuální situaci.';intro+='\n\n'+(informal?'Pošli mi prosím aktuální podklady':'Zašlete mi prosím aktuální podklady')+(insurance?' od pojišťovny, případně nové předpisy pojistného.':' ke smlouvě.')+' '+(informal?'Případné změny můžeš doplnit v krátkém dotazníku. Pokud kontrolu nyní řešit nechceš, dej mi prosím vědět.':'Případné změny můžete doplnit v krátkém dotazníku. Pokud kontrolu nyní řešit nechcete, dejte mi prosím vědět.');}
+  if(anniversary){subject='Kontrola smlouvy'+(product?' – '+product:'');intro=informal?'rád bych s Tebou zkontroloval, zda smlouva stále odpovídá Tvé aktuální situaci.':'rád bych s Vámi zkontroloval, zda smlouva stále odpovídá Vaší aktuální situaci.';intro+='\n\n'+(informal?'Pošli mi prosím aktuální podklady':'Zašlete mi prosím aktuální podklady')+(insurance?' od pojišťovny, případně nové předpisy pojistného.':' ke smlouvě.')+' '+(informal?'Případné změny můžeš doplnit v dotazníku. Pokud kontrolu nyní řešit nechceš, dej mi prosím vědět.':'Případné změny můžete doplnit v dotazníku. Pokud kontrolu nyní řešit nechcete, dejte mi prosím vědět.');}
   if(anniversary && ['car','property'].includes(formId)){
    const topic=formId==='car'?'auta':'nemovitosti a domácnosti';
    subject='Pojištění '+topic+' – podíváme se na cenu a krytí';
@@ -30,8 +31,8 @@ window.ClientMailTemplates=(()=>{
     ? 'Pokud budeš mít zájem, porovnám cenu i rozsah krytí. Podívám se, zda by šlo ušetřit při zachování stejných podmínek, nebo za podobnou cenu získat lepší ochranu.'
     : 'Pokud budete mít zájem, porovnám cenu i rozsah krytí. Podívám se, zda by šlo ušetřit při zachování stejných podmínek, nebo za podobnou cenu získat lepší ochranu.');
    intro+='\n\n'+(informal
-    ? 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžeš změny doplnit v krátkém dotazníku níže. Jestli teď kontrolu řešit nechceš, dej mi prosím jen vědět.'
-    : 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžete změny doplnit v krátkém dotazníku níže. Jestli teď kontrolu řešit nechcete, dejte mi prosím jen vědět.');
+    ? 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžeš změny doplnit v dotazníku níže. Jestli teď kontrolu řešit nechceš, dej mi prosím jen vědět.'
+    : 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžete změny doplnit v dotazníku níže. Jestli teď kontrolu řešit nechcete, dejte mi prosím jen vědět.');
   }
   const instructions=informal?'Otevřeš ho na telefonu i počítači. Po vyplnění stáhni odpovědi a soubor mi přilož k odpovědi na tento e-mail.':'Otevřete ho na telefonu i počítači. Po vyplnění stáhněte odpovědi a soubor mi přiložte k odpovědi na tento e-mail.';
   const next=informal?'Pak podklady projdu a ozvu se Ti s dalším postupem. Pokud si s něčím nebudeš vědět rady, napiš nebo zavolej.':'Pak podklady projdu a ozvu se Vám s dalším postupem. Pokud si s něčím nebudete vědět rady, napište nebo zavolejte.';
