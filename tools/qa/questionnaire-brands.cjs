@@ -17,6 +17,8 @@ const root = path.resolve(__dirname, '../..');
     });
     const crm = await context.newPage(), form = await context.newPage();
     await crm.goto('https://crm.test/FILIP-CRM.html');
+    const release=await crm.locator('script[src^="assets/js/crm.js?"]').evaluate(el=>new URL(el.src).searchParams.get('v'));
+    assert.equal(await crm.locator('#appVersionBadge').innerText(),'v'+release);
     const cards = await crm.evaluate(() => CrmForms.view(null));
     assert(!cards.includes('krátký dotazník'));
     const ids = [...cards.matchAll(/CrmForms\.prepare\('([^']+)'/g)].map(match => match[1]);
@@ -54,6 +56,36 @@ const root = path.resolve(__dirname, '../..');
         else {
           assert.equal(await form.locator('html').getAttribute('data-brand'), brand);
           if (brand === 'mantra') assert.equal(await form.locator('body').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(245, 243, 250)');
+          if (id === 'consumer') {
+            const field = key => form.locator('[data-field="'+key+'"]');
+            await field('clientName').fill('Test Klient');
+            await field('email').fill('test@example.invalid');
+            await field('phone').fill('123456789');
+            await form.locator('#next').click();
+            await field('purpose').selectOption('purchase');
+            await field('amount').fill('100000');
+            await form.locator('#next').click();
+            await form.locator('[value="employment"]').check();
+            await field('incomeKinds_employment').fill('30000');
+            await form.locator('[value="agreements"]').check();
+            await field('incomeKinds_agreements').fill('2500');
+            await form.locator('[value="home"]').check();
+            await field('expenseKinds_home').fill('9000');
+            await field('hasDebts').selectOption('yes');
+            await field('payments').fill('2000');
+            assert((await form.locator('#budgetSummary').textContent()).replace(/\s/g,'').includes('11000Kč'));
+            await form.locator('#next').click();
+            await form.locator('#next').click();
+            const email=brand==='mantra'?'filip.solar@mantra-finance.cz':'f.solar@fair-life.cz';
+            assert((await form.locator('.return-guide a').getAttribute('href')).startsWith('mailto:'+email+'?'));
+            const download=form.waitForEvent('download');
+            await form.locator('#next').click();
+            const response=JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
+            const parsed=await crm.evaluate(async v=>(await CrmForms.parse(v)).data.fields,response);
+            assert.equal(parsed.income,'32500');
+            assert.equal(parsed.expenses,'9000');
+            assert.equal(parsed.payments,'2000');
+          }
           if (id === 'family') await form.locator(brand === 'mantra' ? '.family-mantra' : '.q-head img[alt="FairLife"]').waitFor();
         }
       }
