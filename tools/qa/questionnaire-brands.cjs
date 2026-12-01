@@ -25,11 +25,32 @@ const root = path.resolve(__dirname, '../..');
       await crm.evaluate(id => CrmForms.prepare(id, null), id);
       for (const brand of ['mantra', 'fairlife']) {
         await crm.locator('#formsBrand').selectOption(brand);
+        if (id === 'life') {
+          if (brand === 'mantra') await crm.getByText('Předvyplnit životní dotazník',{exact:true}).click();
+          await crm.locator('[data-life-seed="adults.0.job"]').fill('Technik');
+          await crm.locator('[data-life-seed="expenses.loans"]').fill('8500');
+        }
         const url = new URL(await crm.locator('#formsLink').inputValue());
         const contextData = new URLSearchParams(url.hash.slice(1)).get('context');
         assert.equal(JSON.parse(Buffer.from(contextData, 'base64')).brand, brand);
         await form.goto('https://crm.test' + url.pathname + url.search + url.hash);
-        if (id === 'life') assert(url.pathname.endsWith('dotaznik-' + brand + '.html'));
+        if (id === 'life') {
+          assert(url.pathname.endsWith('dotaznik-' + brand + '.html'));
+          assert.equal(await form.evaluate(() => d.adults[0].job), 'Technik');
+          await form.evaluate(() => { d.step = 4; render(); });
+          const balance = form.locator('[data-path="loanDetails.balance"]');
+          assert(await balance.isVisible());
+          assert(await form.evaluate(() => L.clientIssues(d,4).some(e => e.path === 'loanDetails.balance')));
+          await balance.fill('320000');
+          await form.locator('[data-path="loanDetails.rate"]').fill('4,5');
+          await form.locator('[data-path="loanDetails.remainingYears"]').fill('7');
+          const answers = await form.evaluate(() => L.clientAnswers(d,advisorBrand));
+          const parsed = await crm.evaluate(async value => (await CrmForms.parse(value)).data, answers);
+          assert.deepEqual(parsed.loanDetails,{balance:320000,rate:4.5,remainingYears:7});
+          await form.locator('[data-path="expenses.loans"]').fill('0');
+          assert(await balance.isHidden());
+          assert.equal(await form.evaluate(() => d.loanDetails.balance),null);
+        }
         else {
           assert.equal(await form.locator('html').getAttribute('data-brand'), brand);
           if (brand === 'mantra') assert.equal(await form.locator('body').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(245, 243, 250)');
