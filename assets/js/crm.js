@@ -4552,12 +4552,12 @@ function deleteExternalInvestment() {
 }
 function clientForecastPanel(c) {
   const external = clientExternalInvestments(c.id),
-    forecasts = clientInvestmentForecasts(c.id),
+    forecasts = clientInvestmentForecasts(c.id).filter(r=>r.type!=='portfolioMeeting'),
     managed = clientInvestmentSummary(c.id).total,
     outside = externalInvestmentTotal(c.id),
     extRows = external.map(x => `<div class="forecast-position-row external-investment-row"><div><b>${esc(x.product)}</b><small>${esc([x.company, x.asset, x.liquidity].filter(Boolean).join(' · ') || 'mimo správu')}</small></div><div class="money"><small>Vloženo</small>${money(x.invested)}</div><div class="money"><small>Aktuálně</small><b>${money(x.current)}</b></div><div class="money"><small>Měsíčně</small>${money(x.monthly)}</div><div class="actions"><button class="btn slim" onclick="openExternalInvestmentModal(${c.id},${x.id})">Upravit</button></div></div>`).join('') || '<p class="note">Zatím nejsou uložené žádné investice mimo vaši správu.</p>',
     forecastRows = forecasts.map(x => { const variants=x.variants || [], best=variants.length ? Math.max(...variants.map(v=>scenario_n(v.projection?.final))) : scenario_n(x.projection?.final); return `<div class="forecast-card"><div><b>${esc(x.name || 'Prognóza portfolia')}</b><small>${esc((x.createdAt || '').slice(0,10))} · horizont ${num(x.years || 10)} let · ${num(variants.length || 1)} ${variants.length === 1 ? 'varianta' : 'varianty'}</small></div><div class="money"><small>Současné portfolio</small><b>${money(x.projection?.current || 0)}</b></div><div class="money"><small>Nejvyšší modelová hodnota</small><b>${money(best)}</b></div><div class="actions"><button class="btn slim" onclick="openSavedInvestmentForecast(${x.id})">Otevřít</button><button class="btn slim primary" onclick="openSavedInvestmentForecast(${x.id},'proposal')">Převést na obchodní případy</button><button class="btn slim" onclick="downloadSavedInvestmentForecast(${x.id})">Jedna stránka</button></div></div>`; }).join('') || '<p class="note">Zatím není uložena žádná prognóza.</p>';
-  return `<div class="forecast-client-panel"><div class="mini-card"><div class="forecast-client-head"><div><div class="eyebrow">Celkový investiční majetek</div><h3>Ve správě a mimo správu</h3></div><div class="actions"><button class="btn slim" onclick="openExternalInvestmentModal(${c.id})">+ Mimo správu</button><button class="btn slim primary" onclick="openInvestmentScenarioModal(${c.id},'Investice')">+ Prognóza</button></div></div><div class="investment-summary" style="margin:12px 0"><div class="metric"><span class="note">AUM v mé správě</span><b>${money(managed)}</b></div><div class="metric"><span class="note">Mimo mou správu</span><b>${money(outside)}</b></div><div class="metric"><span class="note">Majetek pro prognózu</span><b>${money(managed + outside)}</b></div></div><div class="forecast-position-list">${extRows}</div></div><div class="mini-card"><div class="forecast-client-head"><div><div class="eyebrow">Uložené varianty</div><h3>Prognózy portfolia</h3></div></div><div class="forecast-list">${forecastRows}</div></div></div>`;
+  return `<div class="forecast-client-panel"><div class="mini-card"><div class="forecast-client-head"><div><div class="eyebrow">Celkový investiční majetek</div><h3>Ve správě a mimo správu</h3></div><div class="actions"><button class="btn slim" onclick="openExternalInvestmentModal(${c.id})">+ Mimo správu</button>${PortfolioMeetings.entry(c)}</div></div><div class="investment-summary" style="margin:12px 0"><div class="metric"><span class="note">AUM v mé správě</span><b>${money(managed)}</b></div><div class="metric"><span class="note">Mimo mou správu</span><b>${money(outside)}</b></div><div class="metric"><span class="note">Majetek pro prognózu</span><b>${money(managed + outside)}</b></div></div>${PortfolioMeetings.history(c)}<div class="forecast-position-list">${extRows}</div></div><div class="mini-card"><div class="forecast-client-head"><div><div class="eyebrow">Uložené varianty</div><h3>Prognózy portfolia</h3></div></div><div class="forecast-list">${forecastRows}</div></div></div>`;
 }
 function clientOverview(c, contracts, deals, acts, year) {
   const stats = clientAreaStats(c.id),
@@ -9959,6 +9959,12 @@ function scenario_ensure() {
   byId('scenarioFund')?.addEventListener('change', loadInvestmentScenarioFundDefaults);
   return el;
 }
+function scenario_remainingPositions(originalPortfolio, dispositions) {
+  return originalPortfolio.map(x => {
+      const d = dispositions[x.positionId] || {}, validTransfer = d.action === 'transfer' && d.targetKey, change = (d.action === 'sell' || validTransfer) ? Math.min(scenario_n(x.current), scenario_n(d.amount)) : 0, ratio = scenario_n(x.current) ? Math.max(0, scenario_n(x.current) - change) / scenario_n(x.current) : 0;
+      return {...x,current:Math.max(0,scenario_n(x.current)-change),monthly:scenario_n(x.monthly)*ratio};
+    }).filter(x => scenario_n(x.current) || scenario_n(x.monthly));
+}
 function scenario_projection(model = investmentScenario) {
   (model.rows || []).forEach(scenario_applyApprovedRate);
   const years = Math.max(1, scenario_n(model.years) || scenario_n(val('scenarioYears')) || 10),
@@ -9968,10 +9974,7 @@ function scenario_projection(model = investmentScenario) {
     originalPortfolio = [...managedRows.map((x,i) => ({...x,sourceType:'managed',positionId:scenario_positionId(x,'managed',i)})), ...externalRows.map((x,i) => ({...x,sourceType:'external',positionId:scenario_positionId(x,'external',i)}))],
     dispositions = model.dispositions || {},
     transferRows = scenario_transferRows({...model, managedRowsOverride:managedRows, externalRows}),
-    portfolio = originalPortfolio.map(x => {
-      const d = dispositions[x.positionId] || {}, validTransfer = d.action === 'transfer' && d.targetKey, change = (d.action === 'sell' || validTransfer) ? Math.min(scenario_n(x.current), scenario_n(d.amount)) : 0, ratio = scenario_n(x.current) ? Math.max(0, scenario_n(x.current) - change) / scenario_n(x.current) : 0;
-      return {...x,current:Math.max(0,scenario_n(x.current)-change),monthly:scenario_n(x.monthly)*ratio};
-    }).filter(x => scenario_n(x.current) || scenario_n(x.monthly)),
+    portfolio = scenario_remainingPositions(originalPortfolio,dispositions),
     managedAum = managedRows.reduce((s, x) => s + scenario_n(x.current), 0),
     externalAum = externalRows.reduce((s, x) => s + scenario_n(x.current), 0),
     current = managedAum + externalAum,
@@ -10145,6 +10148,7 @@ function scenario_renderAdvanced() {
   const tbl = byId('scenarioYearTable');
   if (tbl) tbl.innerHTML = `<div class="table-wrap"><table class="compact-table"><thead><tr><th>Rok</th><th>Očekávaná hodnota</th></tr></thead><tbody>${p.yearRows.map(r => `<tr><td>${esc(r.label)}</td><td class="money"><b>${money(r.total)}</b></td></tr>`).join('')}</tbody></table></div>`;
   scenario_renderChart(p);
+  PortfolioMeetings.render();
 }
 function scenario_scenarioSaveMode() {
   return ['forecast','proposal','signed'].includes(val('scenarioSaveMode')) ? val('scenarioSaveMode') : 'forecast';
@@ -13609,6 +13613,7 @@ function updateInvestmentScenarioSaveMode() {
   if (btn) btn.textContent = signed ? 'Uložit jako sjednané investice' : 'Založit obchodní případy';
 }
 function openInvestmentScenarioModal(clientId = null, area = 'Investice') {
+  PortfolioMeetings.reset();
   if (typeof scenario_originalOpen === 'function') scenario_originalOpen(clientId, area);
   setVal('scenarioSaveMode', 'proposal');
   setVal('scenarioForecastName', 'Investiční návrh ' + today());
@@ -16133,7 +16138,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.01-2';
-const VERSION_NOTE = 'Předvyplnění životního dotazníku, rozpočet ke spotřebitelskému úvěru a pokyny pro odeslání odpovědí.';
+const VERSION_NOTE = 'Porovnání investičního portfolia a záznam schůzky s klientským výstupem.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
