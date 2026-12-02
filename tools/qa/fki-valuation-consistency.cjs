@@ -34,6 +34,24 @@ const near=(actual,expected,label)=>assert(Math.abs(actual-expected)<.01,`${labe
  const reportPage=await context.newPage();reportPage.on('pageerror',error=>errors.push(error.message));
  const renderReport=async()=>{const html=await page.evaluate(()=>clientOutput_xReportHtml(findClient(1),{summary:true,fki:true,investments:true,notice:false}));await reportPage.setContent(html);return reportPage.locator('.report-fund-detail').filter({hasText:purchase.Fond});};
 
+ // The estimate uses the share class across clients, independently of the client's cash flows.
+ const model=await page.evaluate(({key,purchase})=>{
+   const f=clientOutput_xClientInvestments(findClient(1))[0],date='2026-12-02';
+   const initial=FkiEstimates.estimate(f,date);
+   if(initial.redemption)throw Error('Missing frequency must not imply a redemption date');
+   state.clients.push({id:222,name:'QA jiný klient'});
+   state.investmentRecords.push({...purchase,ClientID:'222',Investor:'QA jiný klient','RČ':'','Datum emise':'2023-07-31','Datum připsání platby':'2023-07-15','Upisovací hodnota':1});
+   Object.assign(state.fundValues[key],{redemptionFrequency:'quarterly',taxMonths:36});
+   invalidatePortfolioReadContext();
+   const pooled=FkiEstimates.estimate(f,date);
+   const report=clientOutput_xReportHtml(findClient(1),{fki:true,investments:false});
+   return {initial,pooled,html:report.includes('Orientační dopočet FKI'),private:report.includes('QA jiný klient'),
+     missing:FkiEstimates.project(100,'','2026-12-02',.1), negative:FkiEstimates.project(100,'2025-12-02','2026-12-02',-.05)};
+ },{key:KEY,purchase});
+ assert(model.initial.current>EXPECTED);assert(model.pooled.current>EXPECTED&&model.pooled.current<model.initial.current);
+ assert.equal(model.pooled.redemption,'2026-12-31');assert(model.pooled.atRedemption>model.pooled.current);
+ assert.equal(model.pooled.afterTest.length,1);assert.equal(model.missing,null);assert(model.negative<100);assert(model.html&&!model.private);
+ await reset(purchase);
  // Original failure: the same unmodified position displayed 150000 on cards/report but 157673.24 in the editor.
  await page.evaluate(()=>{showView('fki');selectFkClient(1);});
  const initial=await values();await openEditor();const initialEditor=Number(await page.locator('#fkRecCurrent').inputValue());
