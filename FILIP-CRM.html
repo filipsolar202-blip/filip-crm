@@ -627,7 +627,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <div class="modal" id="fkFundModal"><div class="modal-box"><div class="toolbar"><div><div class="eyebrow">FK fond</div><h2>Centrální hodnota fondu</h2></div><button class="btn" onclick="closeModal('fkFundModal')">Zavřít</button></div><div class="form-grid">
   <div class="field full"><label>Vybrat existující fond</label><select id="fkFundSelect" onchange="loadFkFundToForm()"></select></div>
   <div class="field"><label>Společnost</label><input id="fkFundCompany"></div><div class="field"><label>Fond</label><input id="fkFundName"></div><div class="field"><label>Typ produktu</label><input id="fkFundProduct" placeholder="FKI / OPF / DIP..."></div>
-  <div class="field"><label>ISIN</label><input id="fkFundIsin" onchange="fillFundCommissionScheduleFromIsin('fkFund')"></div><div class="field"><label>Typ CP / akcie</label><input id="fkFundType"></div><div class="field"><label>Hodnota CP</label><input id="fkFundNav" type="number" step="0.0001"></div>
+  <div class="field"><label>ISIN</label><input id="fkFundIsin" onchange="fillFundCommissionScheduleFromIsin('fkFund')"></div><div class="field"><label>Typ CP / akcie</label><input id="fkFundType"></div><div class="field"><label>Hodnota CP</label><input id="fkFundNav" type="number" step="any"></div>
   <div class="field"><label>Platnost hodnoty</label><input id="fkFundDate" type="date"></div><div class="field"><label>Následné MNG fee % p.a. z AUM</label><input id="fkFundTrail" type="number" step="0.01"></div><div class="field"><label>Automatická vstupní provize % z investované částky</label><input id="fkFundEntryCommission" type="number" step="0.01" min="0" placeholder="doplnit podle fondu"></div><div class="field"><label>Zamknout v AUM</label><select id="fkFundLocked"><option value="no">Ne</option><option value="yes">Ano</option></select></div>
   <div class="field full"><small id="fkFundCommissionSource" class="note"></small></div>
   <div class="field"><label>Daňový test měsíců</label><input id="fkFundTaxMonths" type="number" min="0" placeholder="36"></div><div class="field"><label>Frekvence odkupu</label><select id="fkFundRedemptionFrequency"><option value="monthly">Měsíčně</option><option value="quarterly">Kvartálně</option><option value="semiannual">Pololetně</option><option value="yearly">Ročně</option><option value="anytime">Kdykoliv</option></select></div><div class="field"><label>Vypořádání odkupu měsíců</label><input id="fkFundSettlementMonths" type="number" min="0" placeholder="0"></div>
@@ -817,6 +817,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/calendar-sync.js?v=2026.11.23-2"></script>
 <script src="assets/js/practice-automation.js?v=2026.11.23-2"></script>
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
-<script src="assets/js/crm.js?v=2026.12.02-2"></script>
+<script src="assets/js/crm.js?v=2026.12.02-3"></script>
 </body>
 </html>

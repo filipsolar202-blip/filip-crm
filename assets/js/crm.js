@@ -7702,7 +7702,7 @@ function saveInvestmentSnapshot() {
   selectedInvestmentClientId = clientId;
   selectedClientId = clientId;
   dedupeInvestmentSnapshotsInState(state);
-  addActivity(clientId, 'Investice', 'Aktualizována investiční pozice: ' + product + ' · ' + money(snapshot.current) + (manualAumOverride ? ' · ruční AUM' : ` · ${num(quantity)} CP × ${num(quote.nav || nav)}`) + (redemptionAmount ? ' · odkup ' + money(redemptionAmount) : ''), true);
+  addActivity(clientId, 'Investice', 'Aktualizována investiční pozice: ' + product + ' · ' + money(snapshot.current) + (manualAumOverride ? ' · ruční AUM' : ` · ${num(quantity)} CP × ${decimal(quote.nav || nav, 10)}`) + (redemptionAmount ? ' · odkup ' + money(redemptionAmount) : ''), true);
   if(persist()===false){state=before;return false;}
   closeModal('investmentSnapshotModal');
   renderAll();
@@ -10367,7 +10367,7 @@ function investmentPosition_invCard(f, clientId) {
     fv = state.fundValues?.[f.key] || {},
     valueDate = fundValueDateText('investice', f.key, f.isin, fv.date),
     locked = isInvestmentFundLocked(f.key);
-  return `<details class="fki-work-card ${gain < 0 ? 'loss' : ''} ${locked ? 'locked' : ''}"><summary class="fki-work-head"><div class="fki-work-name"><b>${esc(f.label)}</b><div class="chips"><span class="chip">${esc(f.company)}</span><span class="badge blue">Investice</span><span class="chip">${num(f.items.length)} pozic</span>${locked ? '<span class="badge orange">zamčeno</span>' : ''}</div></div><div class="fki-work-metric"><small>Vloženo</small><strong>${money(f.invested)}</strong></div><div class="fki-work-metric"><small>Aktuální</small><strong class="${gain >= 0 ? 'green' : 'red'}">${money(f.amount)}</strong><small>k ${valueDate}</small></div><div class="fki-work-metric"><small>Výnos</small><strong class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</strong></div><div class="actions"><button class="btn slim primary" onclick="event.preventDefault();openInvestmentScenarioModal(${clientId},'Investice')">+ Nová investice</button><button class="btn slim" onclick="event.preventDefault();openInvestmentSnapshotModal(${clientId},'${esc(investmentPosition_enc(String(clientId) + '|' + f.key))}')">Pozice klienta</button><button class="btn slim" onclick="event.preventDefault();openInvestmentFundModal('${esc(key)}')">Hodnota fondu</button><button class="btn slim red" onclick="event.preventDefault();deleteClassicClientFund(${clientId},'${esc(key)}')">Smazat fond klienta</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="event.preventDefault();toggleInvestmentFundLock('${esc(key)}')" title="Zámek reportu">${locked ? '🔒' : '🔓'}</button></div></summary><div class="fki-work-detail"><div class="fki-detail-grid"><div><small>Investováno</small><b>${money(f.invested)}</b></div><div><small>Výnos</small><b class="${gain >= 0 ? 'green' : 'red'}">${money(gain)}</b></div><div><small>Poslední hodnota</small><b>${money(f.amount)}</b></div><div><small>Hodnota CP / NAV</small><b>${fv.nav ? num(fv.nav) : '-'}</b></div><div><small>Hodnota fondu k datu</small><b>${valueDate}</b></div><div><small>ISIN</small><b>${esc(f.isin || '-')}</b></div><div><small>Typ</small><b>${esc(f.typ || '-')}</b></div><div><small>Pozic</small><b>${num(f.items.length)}</b></div></div>${investmentPosition_invPositionRows(f, clientId)}</div></details>`;
+  return `<details class="fki-work-card ${gain < 0 ? 'loss' : ''} ${locked ? 'locked' : ''}"><summary class="fki-work-head"><div class="fki-work-name"><b>${esc(f.label)}</b><div class="chips"><span class="chip">${esc(f.company)}</span><span class="badge blue">Investice</span><span class="chip">${num(f.items.length)} pozic</span>${locked ? '<span class="badge orange">zamčeno</span>' : ''}</div></div><div class="fki-work-metric"><small>Vloženo</small><strong>${money(f.invested)}</strong></div><div class="fki-work-metric"><small>Aktuální</small><strong class="${gain >= 0 ? 'green' : 'red'}">${money(f.amount)}</strong><small>k ${valueDate}</small></div><div class="fki-work-metric"><small>Výnos</small><strong class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</strong></div><div class="actions"><button class="btn slim primary" onclick="event.preventDefault();openInvestmentScenarioModal(${clientId},'Investice')">+ Nová investice</button><button class="btn slim" onclick="event.preventDefault();openInvestmentSnapshotModal(${clientId},'${esc(investmentPosition_enc(String(clientId) + '|' + f.key))}')">Pozice klienta</button><button class="btn slim" onclick="event.preventDefault();openInvestmentFundModal('${esc(key)}')">Hodnota fondu</button><button class="btn slim red" onclick="event.preventDefault();deleteClassicClientFund(${clientId},'${esc(key)}')">Smazat fond klienta</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="event.preventDefault();toggleInvestmentFundLock('${esc(key)}')" title="Zámek reportu">${locked ? '🔒' : '🔓'}</button></div></summary><div class="fki-work-detail"><div class="fki-detail-grid"><div><small>Investováno</small><b>${money(f.invested)}</b></div><div><small>Výnos</small><b class="${gain >= 0 ? 'green' : 'red'}">${money(gain)}</b></div><div><small>Poslední hodnota</small><b>${money(f.amount)}</b></div><div><small>Hodnota CP / NAV</small><b>${fv.nav ? decimal(fv.nav, 10) : '-'}</b></div><div><small>Hodnota fondu k datu</small><b>${valueDate}</b></div><div><small>ISIN</small><b>${esc(f.isin || '-')}</b></div><div><small>Typ</small><b>${esc(f.typ || '-')}</b></div><div><small>Pozic</small><b>${num(f.items.length)}</b></div></div>${investmentPosition_invPositionRows(f, clientId)}</div></details>`;
 }
 function fkiPortfolio_dec(v) {
   return decodeURIComponent(String(v || ''));
@@ -11936,7 +11936,7 @@ function fundPerformance_classicCard(f, clientId) {
     locked = isInvestmentFundLocked(f.key),
     comment = fundPerformance_fundComment('investice', f.key, f.isin),
     tax = liquidity_taxSummary(positions.filter(x => !x.rawWithdrawal).map(x => liquidity_liquidityInfo('investice', f.key, x.isin || f.isin, liquidity_investmentTaxStart(x))));
-  return `<details class="fki-work-card ${providerImportNeedsReview(clientId,f.isin) ? 'provider-needs-review' : ''} ${gain < 0 ? 'loss' : ''} ${locked ? 'locked' : ''}"><summary class="fki-work-head"><div class="fki-work-name"><b>${esc(f.label)}</b><div class="chips"><span class="chip">${esc(f.company)}</span><span class="badge blue">Investice</span>${providerImportBadge(clientId,f.isin)}<span class="chip">${num(positions.length)} pozic</span>${tax ? tax.html : '<span class="badge orange">datum nákupu chybí</span>'}${locked ? '<span class="badge orange">zamčeno</span>' : ''}</div></div><div class="fki-work-metric"><small>Vloženo</small><strong>${money(f.invested)}</strong></div><div class="fki-work-metric"><small>Aktuální</small><strong class="${gain >= 0 ? 'green' : 'red'}">${money(f.amount)}</strong><small class="date-highlight">k ${esc(valueDate || '-')}</small></div><div class="fki-work-metric"><small>Výnos celkem</small><strong class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</strong></div><div class="actions"><button class="btn slim primary" onclick="event.preventDefault();openInvestmentScenarioModal(${clientId},'Investice')">+ Nová investice</button><button class="btn slim" onclick="event.preventDefault();openInvestmentSnapshotModal(${clientId},'${esc(encodeURIComponent(String(clientId) + '|' + f.key))}')">Pozice klienta</button><button class="btn slim" onclick="event.preventDefault();openInvestmentFundModal('${esc(key)}')">Hodnota fondu</button><button class="btn slim red" onclick="event.preventDefault();deleteClassicClientFund(${clientId},'${esc(key)}')">Smazat fond klienta</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="event.preventDefault();toggleInvestmentFundLock('${esc(key)}')" title="Zámek reportu">${locked ? '🔒' : '🔓'}</button><span class="fund-transactions-label">Transakce ▾</span></div></summary><div class="fki-work-detail"><div class="fki-detail-grid"><div><small>Investováno</small><b>${money(f.invested)}</b></div><div><small>Výnos Kč</small><b class="${gain >= 0 ? 'green' : 'red'}">${money(gain)}</b></div><div><small>Celkový výnos</small><b class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</b></div><div><small>Časový test všech pozic</small><b>${tax ? liquidity_fmtDate(tax.latest.taxReady) : 'datum nákupu chybí'}</b></div><div><small>Hodnota CP / NAV</small><b>${fv.nav ? num(fv.nav) : '-'}</b></div><div><small>Hodnota fondu k datu</small><b class="date-highlight">${esc(valueDate || '-')}</b></div><div><small>ISIN</small><b>${esc(f.isin || '-')}</b></div><div><small>Typ</small><b>${esc(f.typ || '-')}</b></div><div><small>Pozic</small><b>${num(positions.length)}</b></div></div>${comment ? `<div class="notice small"><b>Komentář fondu:</b> ${esc(comment)}</div>` : ''}${fundPerformance_classicPositionRows(f, clientId)}</div></details>`;
+  return `<details class="fki-work-card ${providerImportNeedsReview(clientId,f.isin) ? 'provider-needs-review' : ''} ${gain < 0 ? 'loss' : ''} ${locked ? 'locked' : ''}"><summary class="fki-work-head"><div class="fki-work-name"><b>${esc(f.label)}</b><div class="chips"><span class="chip">${esc(f.company)}</span><span class="badge blue">Investice</span>${providerImportBadge(clientId,f.isin)}<span class="chip">${num(positions.length)} pozic</span>${tax ? tax.html : '<span class="badge orange">datum nákupu chybí</span>'}${locked ? '<span class="badge orange">zamčeno</span>' : ''}</div></div><div class="fki-work-metric"><small>Vloženo</small><strong>${money(f.invested)}</strong></div><div class="fki-work-metric"><small>Aktuální</small><strong class="${gain >= 0 ? 'green' : 'red'}">${money(f.amount)}</strong><small class="date-highlight">k ${esc(valueDate || '-')}</small></div><div class="fki-work-metric"><small>Výnos celkem</small><strong class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</strong></div><div class="actions"><button class="btn slim primary" onclick="event.preventDefault();openInvestmentScenarioModal(${clientId},'Investice')">+ Nová investice</button><button class="btn slim" onclick="event.preventDefault();openInvestmentSnapshotModal(${clientId},'${esc(encodeURIComponent(String(clientId) + '|' + f.key))}')">Pozice klienta</button><button class="btn slim" onclick="event.preventDefault();openInvestmentFundModal('${esc(key)}')">Hodnota fondu</button><button class="btn slim red" onclick="event.preventDefault();deleteClassicClientFund(${clientId},'${esc(key)}')">Smazat fond klienta</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="event.preventDefault();toggleInvestmentFundLock('${esc(key)}')" title="Zámek reportu">${locked ? '🔒' : '🔓'}</button><span class="fund-transactions-label">Transakce ▾</span></div></summary><div class="fki-work-detail"><div class="fki-detail-grid"><div><small>Investováno</small><b>${money(f.invested)}</b></div><div><small>Výnos Kč</small><b class="${gain >= 0 ? 'green' : 'red'}">${money(gain)}</b></div><div><small>Celkový výnos</small><b class="${gain >= 0 ? 'green' : 'red'}">${pct.toFixed(1)} %</b></div><div><small>Časový test všech pozic</small><b>${tax ? liquidity_fmtDate(tax.latest.taxReady) : 'datum nákupu chybí'}</b></div><div><small>Hodnota CP / NAV</small><b>${fv.nav ? decimal(fv.nav, 10) : '-'}</b></div><div><small>Hodnota fondu k datu</small><b class="date-highlight">${esc(valueDate || '-')}</b></div><div><small>ISIN</small><b>${esc(f.isin || '-')}</b></div><div><small>Typ</small><b>${esc(f.typ || '-')}</b></div><div><small>Pozic</small><b>${num(positions.length)}</b></div></div>${comment ? `<div class="notice small"><b>Komentář fondu:</b> ${esc(comment)}</div>` : ''}${fundPerformance_classicPositionRows(f, clientId)}</div></details>`;
 }
 function fundPerformance_fkiRowsFor(clientId, key) {
   return fkiPortfolio_fkiRecordsForClientKey(clientId,key).filter(r => !r.portfolioReplacedBy && !investmentRecordIsPending(r)).sort((a, b) => String(invEmissionDate(a) || invPaymentDate(a)).localeCompare(String(invEmissionDate(b) || invPaymentDate(b))));
@@ -13970,7 +13970,7 @@ function renderFkFunds(funds) {
     const fv = state.fundValues?.[f.key] || {},
       locked = isFkiFundGloballyLocked(f.key),
       safe = f.key.replace(/[^a-zA-Z0-9_-]/g, '_');
-    return `<tr class="${locked ? 'row-soon' : ''}"><td><b>${esc(f.product)}</b>${locked ? ' <span class="badge orange">zamčeno</span>' : ''}<br><span class="note">${esc([f.isin || 'ISIN chybí', f.typ || 'typ CP chybí', fv.trailPct !== undefined ? 'následná ' + num(fv.trailPct) + ' %' : ''].filter(Boolean).join(' · '))}</span><div id="fkFundClients_${esc(safe)}"></div></td><td><b>${fv.nav ? num(fv.nav) : '—'}</b></td><td>${esc(fv.date || f.date || '')}</td><td><button class="btn slim" onclick="showFkFundClients('${esc(fkiEditor_fkEnc(f.key))}')">${num(f.clients.size)} klientů</button></td><td class="num">${num(f.tx)}</td><td><div class="actions"><button class="btn slim" onclick="openFkFundModal('${esc(fkiEditor_fkEnc(f.key))}')">Upravit</button><button class="btn slim" onclick="showFkFundClients('${esc(fkiEditor_fkEnc(f.key))}')">Klienti</button><button class="icon-btn" title="Smazat centrální fond" onclick="deleteFkFundMaster('${esc(fkiEditor_fkEnc(f.key))}')">×</button><button class="icon-btn ${locked ? 'primary' : ''}" title="Zámek AUM" onclick="toggleFkFundLock('${esc(fkiEditor_fkEnc(f.key))}')">${locked ? '🔒' : '🔓'}</button></div></td></tr>`;
+    return `<tr class="${locked ? 'row-soon' : ''}"><td><b>${esc(f.product)}</b>${locked ? ' <span class="badge orange">zamčeno</span>' : ''}<br><span class="note">${esc([f.isin || 'ISIN chybí', f.typ || 'typ CP chybí', fv.trailPct !== undefined ? 'následná ' + decimal(fv.trailPct, 4) + ' %' : ''].filter(Boolean).join(' · '))}</span><div id="fkFundClients_${esc(safe)}"></div></td><td><b>${fv.nav ? decimal(fv.nav, 10) : '—'}</b></td><td>${esc(fv.date || f.date || '')}</td><td><button class="btn slim" onclick="showFkFundClients('${esc(fkiEditor_fkEnc(f.key))}')">${num(f.clients.size)} klientů</button></td><td class="num">${num(f.tx)}</td><td><div class="actions"><button class="btn slim" onclick="openFkFundModal('${esc(fkiEditor_fkEnc(f.key))}')">Upravit</button><button class="btn slim" onclick="showFkFundClients('${esc(fkiEditor_fkEnc(f.key))}')">Klienti</button><button class="icon-btn" title="Smazat centrální fond" onclick="deleteFkFundMaster('${esc(fkiEditor_fkEnc(f.key))}')">×</button><button class="icon-btn ${locked ? 'primary' : ''}" title="Zámek AUM" onclick="toggleFkFundLock('${esc(fkiEditor_fkEnc(f.key))}')">${locked ? '🔒' : '🔓'}</button></div></td></tr>`;
   }).join('')}</tbody></table></div></div>`).join('') || '<div class="note">Zatím tu nejsou FK fondy.</div>'}`;
 }
 function liquidity_prevOpenFkRecordModal2(clientId, encodedKey = '', encodedRecordKey = '') {
@@ -14026,7 +14026,7 @@ function renderInvestmentFunds(funds) {
   return `<div class="toolbar"><div><div class="eyebrow">Fondy</div><h2>Centrální hodnoty a klienti</h2><p class="note">Jeden ISIN představuje právě jeden fond. Sjednocení doplní ISIN i starším pozicím, přepíše správný název ke všem klientům a zachová hodnoty, historii i nastavení.</p></div><div class="actions"><button class="btn ${cleanupCount ? 'orange' : ''}" onclick="cleanupInvestmentFundsByIsin()">Sjednotit investice podle ISIN${cleanupCount ? ` · ${num(cleanupCount)}` : ''}</button><button class="btn" onclick="openFundProfileReview()">Informace o fondech</button><button class="btn primary" onclick="openInvestmentFundModal()">+ Fond / hodnota</button></div></div>${[...groups].map(([company, rows]) => `<div class="mini-card" style="margin-bottom:10px"><div class="toolbar"><h3>${esc(company)}</h3><span class="badge blue">${num(rows.length)} fondů</span></div><div class="table-wrap"><table class="compact-table fki-fund-table"><thead><tr><th>Fond</th><th>AUM</th><th>V reportu</th><th>Hodnota/NAV</th><th>Klientů</th><th>Akce</th></tr></thead><tbody>${rows.map(f => {
     const fv = investmentFundStoredValue(f),
       locked = isInvestmentFundLocked(f.key);
-    return `<tr class="${locked ? 'row-soon' : ''}"><td><b>${esc(f.label || investmentFundLabel(f))}</b>${locked ? ' <span class="badge orange">zamčeno</span>' : ''}<br><span class="note">${esc([f.isin || 'ISIN chybí', f.mergeKey ? 'sloučeno: ' + f.mergeKey : '', f.typ || 'typ neuveden'].filter(Boolean).join(' · '))}</span></td><td class="money">${money(f.rawCurrent)}</td><td class="money">${money(f.amount)}</td><td>${fv.nav ? num(fv.nav) : '—'}<br><span class="note">${esc(fv.date || f.date || '')}</span></td><td><button class="btn slim" onclick="selectInvestmentFund('${esc(investmentPosition_enc(f.key))}')">${num(f.clients.size)} klientů</button></td><td><div class="actions"><button class="btn slim" onclick="openInvestmentFundModal('${esc(investmentPosition_enc(f.key))}')">Upravit</button><button class="btn slim" onclick="selectInvestmentFund('${esc(investmentPosition_enc(f.key))}')">Klienti</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="toggleInvestmentFundLock('${esc(investmentPosition_enc(f.key))}')">${locked ? '🔒' : '🔓'}</button></div></td></tr>`;
+    return `<tr class="${locked ? 'row-soon' : ''}"><td><b>${esc(f.label || investmentFundLabel(f))}</b>${locked ? ' <span class="badge orange">zamčeno</span>' : ''}<br><span class="note">${esc([f.isin || 'ISIN chybí', f.mergeKey ? 'sloučeno: ' + f.mergeKey : '', f.typ || 'typ neuveden'].filter(Boolean).join(' · '))}</span></td><td class="money">${money(f.rawCurrent)}</td><td class="money">${money(f.amount)}</td><td>${fv.nav ? decimal(fv.nav, 10) : '—'}<br><span class="note">${esc(fv.date || f.date || '')}</span></td><td><button class="btn slim" onclick="selectInvestmentFund('${esc(investmentPosition_enc(f.key))}')">${num(f.clients.size)} klientů</button></td><td><div class="actions"><button class="btn slim" onclick="openInvestmentFundModal('${esc(investmentPosition_enc(f.key))}')">Upravit</button><button class="btn slim" onclick="selectInvestmentFund('${esc(investmentPosition_enc(f.key))}')">Klienti</button><button class="icon-btn ${locked ? 'primary' : ''}" onclick="toggleInvestmentFundLock('${esc(investmentPosition_enc(f.key))}')">${locked ? '🔒' : '🔓'}</button></div></td></tr>`;
   }).join('')}</tbody></table></div>${rows.some(f => f.key === selectedInvestmentFundKey) ? renderInvestmentFundClients(selected) : ''}</div>`).join('') || '<div class="note">Zatím tu nejsou investiční fondy.</div>'}`;
 }
 function renderInvestments() {
@@ -14336,7 +14336,16 @@ function liquidity_oldSaveFk() {
     product = val('fkFundProduct').trim() || 'FKI',
     nav = commissions_cNum(val('fkFundNav')),
     date = val('fkFundDate') || today(),
-    trailPct = commissions_cNum(val('fkFundTrail'));
+    trailPct = val('fkFundTrail').trim() === '' ? '' : commissions_cNum(val('fkFundTrail'));
+  const currentQuote = fundNavQuote(oldKey || fkFundKeyFromForm(), isin);
+  if (byId('fkFundNav').validity.badInput || ((currentQuote.nav || val('fkFundNav')) && !(nav > 0))) {
+    alert('Zadej kladnou cenu CP.');
+    return false;
+  }
+  if (nav > 0 && currentQuote.date > date) {
+    alert('V CRM je již cena CP k ' + liquidity_fmtDate(currentQuote.date) + '. Zkontroluj datum platnosti zadávané ceny.');
+    return false;
+  }
   let master = {
     area: 'fki',
     company,
@@ -14371,14 +14380,10 @@ function liquidity_oldSaveFk() {
   (state.investmentRecords || []).forEach(r => {
     if (data.isin && commissions_cNorm(invIsin(r)) === commissions_cNorm(data.isin)) keys.add(invPositionKey(r));else if (oldKey && invPositionKey(r) === oldKey) keys.add(oldKey);
   });
-  const changed = commissions_applyFkFundMerge(keys, newKey, data),
-    lock = fkiGlobalLockKey(newKey);
+  commissions_applyFkFundMerge(keys, newKey, data);
+  const lock = fkiGlobalLockKey(newKey);
   if (val('fkFundLocked') === 'yes') state.lockedFunds[lock] = true;else delete state.lockedFunds[lock];
   dedupeInvestmentRecordsInState(state);
-  persist();
-  closeModal('fkFundModal');
-  renderAll();
-  saveToast(`FKI fond uložen · sloučeno ${num(keys.size)} klíčů · propsáno ${num(changed)} pozic`);
   return true;
 }
 function liquidity_oldReportSettings() {
@@ -14444,9 +14449,6 @@ function fundPerformance_oldSaveFkFund() {
     key = liquidity_selectedFkKey();
   if (typeof liquidity_oldSaveFk === 'function' && liquidity_oldSaveFk.apply(this, arguments) === false) return false;
   liquidity_storeRules('fki', key, isin, rules);
-  persist();
-  renderAll();
-  saveToast('FKI fond uložen včetně pravidel odkupu');
   return true;
 }
 function fundPerformance_prevRenderInvestmentDetail(row) {
@@ -14642,9 +14644,12 @@ function saveFkFund() {
   const keyAfter = (typeof fkFundKeyFromForm === 'function' ? fkFundKeyFromForm() : '') || keyBefore;
   fundPerformance_storeFundComment('fki', keyAfter, isin, comment);
   fundProfile_store('fki',keyAfter,isin,{...fundProfile_fields('fkFund'),entryCommissionPct});
-  persist();
+  if (!persist()) return false;
+  closeModal('fkFundModal');
   renderAll();
-  saveToast('FKI fond uložen včetně komentáře do reportu');
+  const saved = state.fundValues[keyAfter];
+  saveToast(saved?.nav ? 'FKI fond uložen · cena CP ' + decimal(saved.nav, 10) + ' k ' + liquidity_fmtDate(saved.date) : 'FKI fond uložen');
+  return true;
 }
 function clientProviderSelection(area,id) {
   return window.clientProviderFilters?.[area+':'+id] || '';
@@ -16137,7 +16142,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundComment = fundPerformance_defaultFundComment,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
-const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.02-2';
+const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.02-3';
 const VERSION_NOTE = 'Celkový orientační odhad FKI vedle ověřené hodnoty na kartě klienta.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';

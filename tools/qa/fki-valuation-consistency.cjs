@@ -34,6 +34,12 @@ const near=(actual,expected,label)=>assert(Math.abs(actual-expected)<.01,`${labe
  const reportPage=await context.newPage();reportPage.on('pageerror',error=>errors.push(error.message));
  const renderReport=async()=>{const html=await page.evaluate(()=>clientOutput_xReportHtml(findClient(1),{summary:true,fki:true,investments:true,notice:false}));await reportPage.setContent(html);return reportPage.locator('.report-fund-detail').filter({hasText:purchase.Fond});};
 
+ await page.evaluate(key=>{openFkFundModal(encodeURIComponent(key));setVal('fkFundNav','1.543219');setVal('fkFundDate','2026-10-30');saveFkFund();},KEY);
+ await page.reload();
+ await checkValues(129198*1.543219,'fund editor updates client and report after reload');
+ const fundTable=await page.evaluate(()=>renderFkFunds(fkFundItems()));
+ assert(fundTable.includes('1,543219'));
+ await reset(purchase);
  // The estimate uses the share class across clients, independently of the client's cash flows.
  const model=await page.evaluate(({key,purchase})=>{
    const f=clientOutput_xClientInvestments(findClient(1))[0],date='2026-12-02';
