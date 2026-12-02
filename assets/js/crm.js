@@ -4984,7 +4984,7 @@ function investmentCashFlow(current, invested, realized=0) {
 function fkiCashFlowSummary(row) {
   const invested=+row.invested||0,realized=+row.realized||0,current=+row.aum||0,t=investmentCashFlow(current,invested,realized);
   const withdrawals=(row.items||[]).filter(x=>(+x.realized||0)>0);
-  return `<div class="investment-summary"><div class="metric"><span class="note">Aktuálně vloženo netto</span><b>${money(t.net)}</b><small>Historické vklady minus realizované odkupy</small></div><div class="metric"><span class="note">Aktuální hodnota</span><b>${money(current)}</b></div><div class="metric"><span class="note">Výnos vůči čistému vkladu</span><b class="${t.gain>=0?'green':'red'}">${money(t.gain)}</b><small>${t.pct===null?'Procento nelze určit při nulovém nebo záporném čistém vkladu':t.pct.toFixed(1)+' % z čistého vkladu'}</small></div><div class="metric"><span class="note">Realizované odkupy</span><b>${money(realized)}</b><small>Historicky vloženo ${money(invested)}</small></div></div>${withdrawals.length?`<details class="mini-card"><summary>Rozpis realizovaných odkupů</summary>${withdrawals.map(x=>`<p><b>${esc(x.product)}</b> · ${money(x.realized)}</p>`).join('')}<p class="note">Realizovaný odkup neznamená potvrzené připsání peněz na bankovní účet. Termíny výplaty jsou v transakcích.</p></details>`:''}<p class="note">Čistý vklad je rozdíl historických vkladů a realizovaných odkupů ve vybraném portfoliu. Nejde o pořizovací cenu zbývajících akcií. Výnos zahrnuje i již realizovaný výsledek; procento není roční výnosnost. Přesun mezi zahrnutými fondy se projeví odkupem a novým nákupem.</p>`;
+  return `<div class="investment-summary fki-summary-row"><div class="metric"><span class="note">Aktuálně vloženo netto</span><b>${money(t.net)}</b><small>Historické vklady minus realizované odkupy</small></div><div class="metric"><span class="note">Ověřená hodnota</span><b>${money(current)}</b></div>${FkiEstimates.summaryMetric(row)}<div class="metric"><span class="note">Výnos vůči čistému vkladu</span><b class="${t.gain>=0?'green':'red'}">${money(t.gain)}</b><small>${t.pct===null?'Procento nelze určit při nulovém nebo záporném čistém vkladu':t.pct.toFixed(1)+' % z čistého vkladu'}</small></div><div class="metric"><span class="note">Realizované odkupy</span><b>${money(realized)}</b><small>Historicky vloženo ${money(invested)}</small></div></div>${withdrawals.length?`<details class="mini-card"><summary>Rozpis realizovaných odkupů</summary>${withdrawals.map(x=>`<p><b>${esc(x.product)}</b> · ${money(x.realized)}</p>`).join('')}<p class="note">Realizovaný odkup neznamená potvrzené připsání peněz na bankovní účet. Termíny výplaty jsou v transakcích.</p></details>`:''}<p class="note">Čistý vklad je rozdíl historických vkladů a realizovaných odkupů ve vybraném portfoliu. Nejde o pořizovací cenu zbývajících akcií. Výnos zahrnuje i již realizovaný výsledek; procento není roční výnosnost. Přesun mezi zahrnutými fondy se projeví odkupem a novým nákupem.</p>`;
 }
 function investmentPerformanceGain(current, invested, realized = 0) {
   return (+current || 0) + (+realized || 0) - (+invested || 0);
@@ -16137,8 +16137,8 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundComment = fundPerformance_defaultFundComment,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
-const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.01-2';
-const VERSION_NOTE = 'Orientační dopočet hodnoty FKI k datu reportu a modelovému termínu odkupu.';
+const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.02-2';
+const VERSION_NOTE = 'Celkový orientační odhad FKI vedle ověřené hodnoty na kartě klienta.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';

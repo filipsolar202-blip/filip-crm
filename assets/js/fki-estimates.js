@@ -97,9 +97,24 @@ const FkiEstimates = (() => {
     const gain=e.gain!==null&&e.invested>0?` · výnos od vkladu včetně odkupů ${money(e.gain)} (${decimal(100*e.gain/e.invested)} %)`:'';
     return `<aside class="fki-estimate" style="margin:8px 0;padding:10px 14px;border:1px solid #b9d5d9;border-left:3px solid #39828a;border-radius:8px;font-size:.9em;text-align:left;white-space:normal"><strong>Orientační dopočet FKI</strong><br>Poslední evidované ocenění · ${confirmed}${span}<br>Odhad k ${fmt(asOf)} · <b>${amount(e.current)}</b>${gain}<br>${e.suspended?'Odkupy omezeny · odhad při odkupu není k dispozici.':e.redemption?'Modelový termín odkupu '+fmt(e.redemption)+' · <b>'+amount(e.atRedemption)+'</b>'+(e.planned?' · evidován budoucí výběr':'')+'<br><small>Podle frekvence fondu, před případným poplatkem. Termín závisí na podmínkách konkrétní pozice.</small>':'Termín odkupu · chybí evidovaná frekvence.'}${e.afterTest.map(p=>'<br>Po časovém testu · dotčené pozice k '+fmt(p.date)+' · <b>'+amount(p.value)+'</b>').join('')}<br><small>${e.rate===null?'Chybí srovnatelné datované ceny podílu.':'Modelová sazba '+decimal(e.rate*100)+' % p.a. vychází z cen stejné třídy fondu napříč klienty, vážených délkou držení.'} Výsledek se může od příštího ocenění lišit.</small></aside>`;
   }
+  function summaryMetric(row,asOf=today()){
+    const funds=(row.items||[]).filter(f=>!f.locked && f.amount>0);
+    let known=0,sum=0;
+    for(const fund of funds){
+      if(row.client?.id==null)continue;
+      const rows=fundPerformance_fkiRowsFor(row.client.id,fund.key);
+      const isin=fund.isin||invIsin(rows.find(r=>!invIsWithdrawal(r)));
+      const value=estimate({...fund,isin,rows},asOf).current;
+      if(Number.isFinite(value)){known++;sum+=value;}
+    }
+    const partial=known>0 && known<funds.length;
+    const label=partial?'Dílčí odhad hodnoty':'Odhad aktuální hodnoty';
+    const note=!funds.length?'Bez aktivních pozic':!known?'Chybí podklady':partial?`Dopočteno ${known} z ${funds.length} fondů`:'Orientační dopočet';
+    return `<div class="metric fki-estimate-metric"><span class="note">${label}</span><b>${known?money(sum):'—'}</b><small>${note} · ${esc(liquidity_fmtDate(asOf))}</small></div>`;
+  }
   function overview(c){
     const funds=clientOutput_xClientInvestments(c).filter(f=>f.area==='FKI'&&f.amount>0);
     return funds.length?`<details class="mini-card"><summary>FKI · potvrzené hodnoty a orientační dopočet</summary>${funds.map(f=>`<p><b>${esc(f.product)}</b> · poslední hodnota ${money(f.amount)}</p>${block(f)}`).join('')}</details>`:'';
   }
-  return {estimate,project,block,overview};
+  return {estimate,project,block,overview,summaryMetric};
 })();

@@ -54,6 +54,23 @@ const near=(actual,expected,label)=>assert(Math.abs(actual-expected)<.01,`${labe
  await reset(purchase);
  // Original failure: the same unmodified position displayed 150000 on cards/report but 157673.24 in the editor.
  await page.evaluate(()=>{showView('fki');selectFkClient(1);});
+ const summary=await page.evaluate(()=>{
+   const row=fkClientRows().find(x=>x.client.id===1);
+   const item=row.items[0],asOf='2026-12-02';
+   const expected=money(FkiEstimates.estimate({...item,rows:fundPerformance_fkiRowsFor(1,item.key)},asOf).current);
+   const full=FkiEstimates.summaryMetric({...row,items:[item,{...item,locked:true}]},asOf);
+   const partial=FkiEstimates.summaryMetric({...row,items:[item,{...item,key:'missing'}]},asOf);
+   return {full,partial,expected};
+ });
+ assert(summary.full.includes(summary.expected)&&!summary.full.includes('Dílčí'));
+ assert(summary.partial.includes('Dílčí')&&summary.partial.includes('1 z 2'));
+ for(const width of [1556,390]){
+   await page.setViewportSize({width,height:900});
+   const box=await page.locator('#fkDetail .fki-summary-row').evaluate(el=>({tops:[...el.children].map(c=>c.offsetTop),width:el.clientWidth,scroll:el.scrollWidth}));
+   assert.equal(box.tops.length,5);assert.equal(new Set(box.tops).size,1);
+   if(width===1556)assert(box.scroll<=box.width+1,`desktop summary fits: ${JSON.stringify(box)}`);
+ }
+ await page.setViewportSize({width:1440,height:1100});
  const initial=await values();await openEditor();const initialEditor=Number(await page.locator('#fkRecCurrent').inputValue());
  console.log('Synthetic initial valuation:',JSON.stringify({...initial,editor:initialEditor}));
  near(initialEditor,EXPECTED,'Penta CP editor preview');assert.equal(await page.locator('#fkRecManualCurrent').isChecked(),false);

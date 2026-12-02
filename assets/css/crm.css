@@ -642,3 +642,14 @@ h1,h2,h3,h4,.detail-title,.client-row b,.portfolio-card b,.contact-value{color:#
 #bdRichPreview table{min-width:0;border:0;background:white}#bdRichPreview td{border:0;text-align:left}#bdRichPreview td strong{font-size:13px}#bdRichPreview tr:hover{background:transparent}
 
 #dashboardStats>h2{font-size:14px;margin:8px 10px 16px}#developmentPlanTools{margin-top:14px}#developmentPlanTools>.focus-dashboard{margin-top:14px}
+
+#fki .investment-summary.fki-summary-row {
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  max-width: 100%;
+  overflow-x: auto;
+}
+#fki .fki-summary-row .metric { padding: clamp(8px, 1vw, 15px); }
+#fki .fki-summary-row .metric b { white-space: nowrap; font-size: clamp(17px, 1.65vw, 25px); }
+#fki .fki-summary-row .metric small { max-width: 20ch; white-space: normal; }
+#fki .fki-summary-row .fki-estimate-metric { border-color: #b9d5d9; }
+#fki .fki-estimate-metric b { color: #256c74; }
