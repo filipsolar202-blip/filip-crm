@@ -1,4 +1,5 @@
 use framework "Foundation"
+use framework "AppKit"
 use scripting additions
 
 on «event GURLGURL» incomingURL
@@ -19,6 +20,13 @@ on «event GURLGURL» incomingURL
   set titleText to (messageData's objectForKey:"subject") as text
   set bodyText to (messageData's objectForKey:"body") as text
   if toAddress contains return or toAddress contains linefeed or titleText contains return or titleText contains linefeed then error "Neplatná hlavička zprávy."
+  set questionnaireLink to messageData's objectForKey:"formUrl"
+  if questionnaireLink is not missing value then
+   if (questionnaireLink as text) starts with "https://filipsolar202-blip.github.io/filip-crm/" then
+    my composeQuestionnaire(toAddress, titleText, bodyText, questionnaireLink as text)
+    return
+   end if
+  end if
   set blindAddresses to messageData's objectForKey:"bcc"
   if blindAddresses is missing value then
    set blindAddresses to {}
@@ -87,3 +95,26 @@ on makePDF(pdfDocument)
  fileManager's removeItemAtPath:(workDir & "/profile") |error|:(missing value)
  return pdfPath
 end makePDF
+
+-- Use the macOS mail composer so formatted links survive without clipboard access.
+on composeQuestionnaire(toAddress, titleText, bodyText, formLink)
+ set nativeText to current application's NSString's stringWithString:bodyText
+ set nativeText to nativeText's stringByReplacingOccurrencesOfString:("Vyplnit dotazník:" & linefeed & formLink) withString:formLink
+ set parts to (nativeText's componentsSeparatedByString:formLink) as list
+ set rich to current application's NSMutableAttributedString's alloc()'s initWithString:""
+ repeat with i from 1 to count of parts
+  if i > 1 then
+   set buttonText to current application's NSMutableAttributedString's alloc()'s initWithString:"Vyplnit dotazník"
+   buttonText's addAttribute:(current application's NSLinkAttributeName) value:(current application's NSURL's URLWithString:formLink) range:{location:0, |length|:buttonText's |length|()}
+   buttonText's addAttribute:(current application's NSFontAttributeName) value:(current application's NSFont's boldSystemFontOfSize:14) range:{location:0, |length|:buttonText's |length|()}
+   rich's appendAttributedString:buttonText
+  end if
+  rich's appendAttributedString:(current application's NSAttributedString's alloc()'s initWithString:(item i of parts))
+ end repeat
+ set composer to current application's NSSharingService's sharingServiceNamed:(current application's NSSharingServiceNameComposeEmail)
+ if composer is missing value then error "Nastavte Apple Mail jako výchozí poštovní aplikaci."
+ if toAddress is not "" then composer's setRecipients:{toAddress}
+ composer's setSubject:titleText
+ if not (composer's canPerformWithItems:{rich}) as boolean then error "Pošta nemůže otevřít koncept. V CRM můžete použít Běžnou poštu."
+ composer's performWithItems:{rich}
+end composeQuestionnaire
