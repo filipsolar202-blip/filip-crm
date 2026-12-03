@@ -71,18 +71,38 @@ window.CrmForms=(()=>{
    document.getElementById('formsStatus').textContent='Přímé předání odpovědí do CRM je připravené.';
   }catch{if(prepared===item&&document.getElementById('formsStatus'))document.getElementById('formsStatus').textContent='Přímé předání není dostupné. Ve Formulářích klikněte na Připojit složku z Google Disku.';}
  }
- function unseen(){return receivedIds.filter(id=>!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
+ function unseen(){return receivedIds.filter(id=>!state.dismissedFormDeliveries?.includes(id)&&!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
  function inboxRows(){return unseen().map(id=>{
   const match=all().find(x=>x.r.id===id);
-  return '<button class="btn" onclick="CrmForms.openInbox(&quot;'+id+'&quot;)">'+esc(match?[form(match.r.formId)?.name,match.c&&clientName(match.c)].filter(Boolean).join(' · '):'Přijatý dotazník')+' · Zkontrolovat</button>';
+  const label=match?[form(match.r.formId)?.name,match.c&&clientName(match.c)].filter(Boolean).join(' · '):'Přijatý dotazník';
+  return `<div class="form-inbox-row"><button class="btn" onclick="CrmForms.openInbox('${id}')">${esc(label)} · Zkontrolovat</button><button class="btn slim" onclick="CrmForms.dismissInbox('${id}')">Odebrat z přijatých</button></div>`;
+
  }).join(' ')||(inboxError?'Schránka není dostupná. Zkontrolujte diskového pomocníka.':'Žádné nové odpovědi.');}
  async function pollInbox(){
   if(document.hidden)return;
   try{const res=await inboxFetch('/form-inbox');receivedIds=res.ids.filter(id=>/^[a-f0-9-]{36}$/.test(id));inboxError=false;}catch{inboxError=true;}
+  paintInbox();
+ }
+ function paintInbox(){
   const nav=document.querySelector('[data-view="forms"]');if(!nav)return;
   let badge=nav.querySelector('.inbox-count');if(!badge){badge=document.createElement('span');badge.className='badge inbox-count';badge.setAttribute('aria-live','polite');nav.append(badge);}
   const count=unseen().length;badge.hidden=!count;badge.textContent=count?'Nové · '+count:'';
   const list=document.getElementById('formsInboxList');if(list)list.innerHTML=inboxRows();
+ }
+ async function dismissInbox(id){
+  if(!unseen().includes(id))return;
+  let label='vybraný dotazník';
+  try{
+   const {answer}=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));
+   const parsed=await parse(answer);
+   label=[form(parsed.formId)?.name,parsed.name].filter(Boolean).join(' · ')||label;
+  }catch{alert('Dotazník se nepodařilo načíst. Zkontrolujte připojení složky a zkuste to znovu.');return;}
+  if(!unseen().includes(id)||!confirm('Odebrat z přijatých: '+label+'? Zmizí také z počtu nových odpovědí. Soubor zůstane na Google Disku.'))return;
+  const previous=state.dismissedFormDeliveries||[];
+  state.dismissedFormDeliveries=[...previous,id];
+  if(!persist()){state.dismissedFormDeliveries=previous;return;}
+  if(pending?.deliveryId===id){pending=null;closeModal('formsRead');}
+  paintInbox();saveToast('Dotazník odebrán z přijatých');
  }
  async function openInbox(id){try{const result=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));await preview(result.answer,'Odpovědi ze schránky');pending.deliveryId=id;}catch{alert('Odpovědi se nepodařilo načíst. Zkontrolujte synchronizaci Disku.');}}
  window.addEventListener('load',pollInbox);window.addEventListener('focus',pollInbox);setInterval(pollInbox,60000);
@@ -251,5 +271,5 @@ window.CrmForms=(()=>{
  function genericTone(){setVal('genericBody',ClientMailTemplates.contract(val('genericTone')));}
  function genericMail(e){e.preventDefault();const input=document.getElementById('genericEmail');if(!input.checkValidity()){input.reportValidity();return;}prepareClientEmail(genericPending.clientId,{externalTracking:true,to:val('genericEmail'),subject:val('genericSubject'),body:val('genericBody')});}
  function genericSent(){if(!genericPending)return;const sentDate=val('genericDate'),reminder=val('genericReminder');if(!sentDate||sentDate>date()||reminder&&reminder<sentDate)return alert('Zkontrolujte datum odeslání a připomenutí.');const s=state.contracts.find(s=>same(s.id,genericPending.contractId)&&same(s.clientId,genericPending.clientId));if(!s)return;const before=clone(state);s.statuses=[...new Set([...(Array.isArray(s.statuses)?s.statuses:[]),'email'])];s.log||=[];s.log.push({d:sentDate,t:'Odeslán e-mail · '+val('genericSubject')});addActivity(genericPending.clientId,'Email','Smlouva: '+(s.product||s.type)+' · '+val('genericSubject'),true);state.activities.at(-1).date=sentDate;state.activities.at(-1).completedAt=sentDate;if(reminder)state.activities.push({id:activities_aUid(),clientId:genericPending.clientId,type:'Email',recordKind:'activity',date:reminder,text:'Připomenout kontrolu smlouvy · '+(s.product||s.type),completed:false,outcome:'agreed',createdAt:date()});if(!persist()){state=before;return;}genericPending=null;closeModal('contractEmailGeneric');refresh();saveToast('Odeslání e-mailu uloženo');}
- return {reviewContact,issueTicket,connectInbox,openInbox,offline,printAnswers,prepareAnniversary,applyClaim,updateReminder,genericTone,genericMail,genericSent,prepareContract,composeAnniversary,applyLoan,render,view,prepare,recipientChanged,updateLink,copy,mail,sent,upload,preview,receive,openRecord,download,applyLife,mergeClient,mergeAnonymous,parse};
+ return {dismissInbox,reviewContact,issueTicket,connectInbox,openInbox,offline,printAnswers,prepareAnniversary,applyClaim,updateReminder,genericTone,genericMail,genericSent,prepareContract,composeAnniversary,applyLoan,render,view,prepare,recipientChanged,updateLink,copy,mail,sent,upload,preview,receive,openRecord,download,applyLife,mergeClient,mergeAnonymous,parse};
 })();

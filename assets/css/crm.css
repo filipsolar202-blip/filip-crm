@@ -653,3 +653,7 @@ h1,h2,h3,h4,.detail-title,.client-row b,.portfolio-card b,.contact-value{color:#
 #fki .fki-summary-row .metric small { max-width: 20ch; white-space: normal; }
 #fki .fki-summary-row .fki-estimate-metric { border-color: #b9d5d9; }
 #fki .fki-estimate-metric b { color: #256c74; }
+
+.tab[data-view="forms"] .badge.inbox-count{background:#b91c1c;color:#fff;border:1px solid #b91c1c;font-weight:700}
+.tab[data-view="forms"] .inbox-count[hidden]{display:none}
+.form-inbox-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
