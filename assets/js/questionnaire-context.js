@@ -10,7 +10,20 @@ window.FormContext=(()=>{
  const pattern=new RegExp('(?<![\\p{L}])('+[...mapping.keys()].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{L}])','gu');
  const text=s=>tone==='informal'?String(s).replace(pattern,x=>mapping.get(x)):String(s);
  function apply(){if(tone!=='informal')return;const roots=document.querySelectorAll('#clientHelp,h1,h2,h3,h4,label,legend,button,summary,.note,.muted,.hint,.q-hint,[role="status"],#heading,#status,#errors,.error,.notice,.lead,.sub,.help,.intro p');for(const root of roots){if(root.closest('.report-approved,[data-user-content]'))continue;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(n.parentElement.closest('textarea,input,script,style,[data-user-content]'))continue;const value=text(n.data);if(value!==n.data)n.data=value;}}}
- function start(){if(params.has('signature')){const help=document.getElementById('clientHelp');if(help)help.innerHTML='<summary>Jak předat odpovědi</summary><p>Po vyplnění použijte tlačítko Předat vyplněný dotazník poradci a vyčkejte na potvrzení.</p>';}if(fields.contractNumber){const note=document.createElement('p');note.className='note';note.textContent='Ke smlouvě: '+[fields.insurer,fields.contractNumber].filter(Boolean).join(' · ');(document.querySelector('main')||document.body).prepend(note);}apply();let queued=false;new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(()=>{queued=false;apply();});}}).observe(document.body,{childList:true,subtree:true,characterData:true});}
+ const advisor=typeof raw.advisor==='string'&&raw.advisor.trim()?raw.advisor.trim().slice(0,100):brand==='mantra'?'poradce z Mantra finance':'Filip Solár';
+ const followUp=(tone==='informal'?'Ozve se ti ':'Ozve se vám ')+advisor+'.';
+ function welcome(){
+  const name=fields.clientName||raw.lifeSeed?.['adults.0.name'];
+  const panel=document.createElement('section'),title=document.createElement('strong'),detail=document.createElement('div');
+  panel.dataset.userContent='';panel.style.cssText='max-width:980px;box-sizing:border-box;margin:16px auto;padding:16px 20px;border-radius:14px;background:#ecf8f3;color:#144b40';
+  title.textContent=typeof name==='string'&&name.trim()?'Dotazník vyplňuje '+name.trim():(tone==='informal'?'Vítej v dotazníku':'Vítejte v dotazníku');
+  const prefilled=Object.values(fields).some(Boolean)||Object.values(raw.lifeSeed||{}).some(v=>v!=='');
+  detail.textContent=(prefilled?(tone==='informal'?'Předvyplněné údaje můžeš upravit. ':'Předvyplněné údaje můžete upravit. '):'')+(tone==='informal'?'Po odeslání odpovědí se ti ozve ':'Po odeslání odpovědí se vám ozve ')+advisor+'.';
+  panel.append(title,detail);
+  const header=document.querySelector('header');
+  if(header)header.after(panel);else document.body.prepend(panel);
+ }
+ function start(){welcome();if(params.has('signature')){const help=document.getElementById('clientHelp');if(help)help.innerHTML='<summary>Jak předat odpovědi</summary><p>Po vyplnění použijte tlačítko Předat vyplněný dotazník poradci a vyčkejte na potvrzení.</p>';}if(fields.contractNumber){const note=document.createElement('p');note.className='note';note.textContent='Ke smlouvě: '+[fields.insurer,fields.contractNumber].filter(Boolean).join(' · ');(document.querySelector('main')||document.body).prepend(note);}apply();let queued=false;new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(()=>{queued=false;apply();});}}).observe(document.body,{childList:true,subtree:true,characterData:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
  const direct=params.has('signature')&&params.has('expires')&&params.has('request');
  const submitLabel='Předat vyplněný dotazník poradci';
@@ -28,7 +41,9 @@ window.FormContext=(()=>{
    const response=await fetch('https://script.google.com/macros/s/AKfycbykeXduh895EDXk_vHTZicTvGEYWfPjfgGpKK4CZNZl9hkC1Sh9X5-NoLWtFGnuaUBf/exec',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:previous.body,signal:AbortSignal.timeout(60000)});
    const receipt=await response.json();
    if(!response.ok||receipt.ok!==true||receipt.request!==request)throw Error(receipt.error||'Příjem se nepodařilo potvrdit.');
-   message.textContent='Hotovo. Poradce obdržel vyplněný dotazník.';
+   const title=document.createElement('h2');title.textContent='Děkujeme za vyplnění!';
+   dialog.style.cssText='max-width:min(420px,85vw);text-align:center;border:0;border-radius:20px;padding:32px;color:'+(brand==='mantra'?'#202478':'#174d70');
+   dialog.prepend(title);message.textContent='Dotazník byl doručen poradci. '+followUp;
   }catch(error){message.textContent='Předání není potvrzené. '+(error.message||'')+' Odpovědi jsou stále ve formuláři. Zkuste předání znovu.';}
   finally{sending=false;}
  }
@@ -38,5 +53,5 @@ window.FormContext=(()=>{
   const steps=tone==='informal'?['Stáhni hotové odpovědi tlačítkem na této stránce. Soubor JSON najdeš ve Stažených souborech.','Otevři e-mail pro poradce','Přilož stažený soubor pomocí sponky a zprávu odešli.']:['Stáhněte hotové odpovědi tlačítkem na této stránce. Soubor JSON najdete ve Stažených souborech.','Otevřete e-mail pro poradce','Přiložte stažený soubor pomocí sponky a zprávu odešlete.'];
   return `<section class="return-guide"><h3>Jak odeslat odpovědi poradci</h3><ol><li>${steps[0]}</li><li>${steps[1]} · <a href="mailto:${email}?subject=Vypln%C4%9Bn%C3%BD%20dotazn%C3%ADk">${email}</a>.</li><li>${steps[2]}</li></ol></section>`;
  }
- const documents=Array.isArray(raw.documents)?raw.documents.filter(x=>['identity','statements','source'].includes(x)):[];return {direct,submit,submitLabel,returnGuide,fields,tone,brand,text,documents,lifeSeed:raw.lifeSeed,lifeRef:typeof raw.lifeRef==='string'&&raw.lifeRef.length<=100?raw.lifeRef:null};
+ const documents=Array.isArray(raw.documents)?raw.documents.filter(x=>['identity','statements','source'].includes(x)):[];return {advisor,direct,submit,submitLabel,returnGuide,fields,tone,brand,text,documents,lifeSeed:raw.lifeSeed,lifeRef:typeof raw.lifeRef==='string'&&raw.lifeRef.length<=100?raw.lifeRef:null};
 })();

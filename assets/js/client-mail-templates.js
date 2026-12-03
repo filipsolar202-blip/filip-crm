@@ -15,7 +15,7 @@ window.ClientMailTemplates=(()=>{
   travel:['Připravíme pojištění na Vaši cestu','Připravíme pojištění na Tvou cestu','abych mohl navrhnout vhodné cestovní pojištění, potřebuji znát cíl a termín cesty, kdo cestuje a jaké aktivity jsou v plánu.'],
   claims:['Připravíme podklady k pojistné události','Připravíme podklady k pojistné události','abych mohl pomoci s řešením pojistné události, potřebuji vědět, co se stalo, které smlouvy se událost týká a jaké podklady jsou k dispozici.']
  };
- function build({formId,tone='formal',url='',anniversary=false,product=''}){
+ function build({formId,brand='fairlife',topic='',tone='formal',url='',anniversary=false,product=''}){
   const t=topics[formId];if(!t)throw Error('Pro tento formulář zatím není e-mailová šablona.');
   const informal=tone==='informal',insurance=!['loans','consumer','family','claims','investments'].includes(formId);
   const greeting=informal?'Ahoj,':'Dobrý den,';
@@ -35,6 +35,11 @@ window.ClientMailTemplates=(()=>{
     : 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžete změny doplnit v dotazníku níže. Jestli teď kontrolu řešit nechcete, dejte mi prosím jen vědět.');
   }
   const instructions=url.includes('&signature=')?(informal?'Po vyplnění klikni na „Předat vyplněný dotazník poradci“. Potvrzení uvidíš přímo ve formuláři.':'Po vyplnění klikněte na „Předat vyplněný dotazník poradci“. Potvrzení uvidíte přímo ve formuláři.'):informal?'Otevřeš ho na telefonu i počítači. Po vyplnění stáhni odpovědi a soubor mi přilož k odpovědi na tento e-mail.':'Otevřete ho na telefonu i počítači. Po vyplnění stáhněte odpovědi a soubor mi přiložte k odpovědi na tento e-mail.';
+  if(brand==='mantra'){
+   const title=topic||subject;
+   const body=[greeting,'posíláme '+(informal?'Ti':'Vám')+' dotazník k tématu „'+title+'“. '+(anniversary?'Odpovědi nám pomohou zkontrolovat současnou smlouvu.':'Podle odpovědí se náš tým připraví na další postup.'),'Vyplnit dotazník:\n'+url,instructions.replace('soubor mi přilož','soubor přilož'),(informal?'Po přijetí odpovědí se Ti ozve poradce z Mantra finance.':'Po přijetí odpovědí se Vám ozve poradce z Mantra finance.'),'Děkujeme za vyplnění.\nTým Mantra finance'];
+   return {subject:'Mantra finance · '+title,body:body.join('\n\n')};
+  }
   const next=informal?'Pak podklady projdu a ozvu se Ti s dalším postupem. Pokud si s něčím nebudeš vědět rady, napiš nebo zavolej.':'Pak podklady projdu a ozvu se Vám s dalším postupem. Pokud si s něčím nebudete vědět rady, napište nebo zavolejte.';
   return {subject,body:[greeting,intro,'Vyplnit dotazník:\n'+url,instructions,next,informal?'Díky,\nFilip':'Děkuji a přeji hezký den.\nFilip Solár'].join('\n\n')};
  }
