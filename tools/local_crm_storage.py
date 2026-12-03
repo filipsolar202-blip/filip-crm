@@ -260,7 +260,7 @@ def form_api(handler, ticket=None):
                     raise ValueError()
                 result = {"answer":answer}
             else:
-                result = {"ids":[f.stem[7:] for f in config.parent.glob("odpoved-*.json") if FORM_ID.fullmatch(f.stem[7:])]}
+                result = {"ids":[f.stem[7:] for f in config.parent.iterdir() if f.name.startswith("odpoved-") and f.suffix==".json" and FORM_ID.fullmatch(f.stem[7:])]}
         return json_response(handler, 200, {"ok":True, **result})
     except (ValueError, KeyError, TypeError, OSError) as exc:
         handler.log_message("form-api: %s (%s)", type(exc).__name__, getattr(exc,"errno",None))

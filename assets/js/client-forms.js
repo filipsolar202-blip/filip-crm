@@ -56,6 +56,9 @@ window.CrmForms=(()=>{
   await pollInbox();if(prepared&&document.getElementById('formsLink'))signLink(prepared);saveToast('Schránka dotazníků připojena');
  }catch(e){if(e.name!=='AbortError')alert(e.message);}}
  async function inboxFetch(path,options){
+  folderPromise??=handleStore('readonly',store=>store.get('folder'));
+  const connected=await folderPromise.catch(()=>null);
+  if(connected&&await connected.queryPermission({mode:'read'})==='granted')return fileApi(path,options);
   try{const res=await fetch(inboxBase+path,{cache:'no-store',signal:AbortSignal.timeout(10000),...options});
   const result=await res.json();if(!res.ok||!result.ok)throw Error();return result;}catch{return fileApi(path,options);}
  }
