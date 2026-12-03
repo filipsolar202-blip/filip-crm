@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import base64
+import hmac
+import time
 import hashlib
 import json
 import os
@@ -225,6 +227,46 @@ def json_response(handler, status, payload):
     handler.wfile.write(body)
 
 
+FORM_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+FORM_TYPES = {"life","family","claims","loans","consumer","investments","car","property","pets","liability","travel"}
+
+
+def form_api(handler, ticket=None):
+    if handler.headers.get("Origin") != "https://filipsolar202-blip.github.io" or handler.headers.get("Host") not in {"localhost:"+str(PORT), "127.0.0.1:"+str(PORT)}:
+        return json_response(handler, 403, {"ok":False})
+    try:
+        drive = Path.home() / "Library/CloudStorage/GoogleDrive-filip.solar202@gmail.com"
+        config = drive / "Můj disk" / "FILIP CRM – příjem dotazníků" / "pripojeni.json"
+        config.stat()
+        if ticket is not None:
+            request, kind = ticket["id"], ticket["formId"]
+            if not FORM_ID.fullmatch(request) or kind not in FORM_TYPES:
+                raise ValueError()
+            secret = json.loads(config.read_text())["secret"]
+            expires = int((time.time()+90*86400)*1000)
+            mac = hmac.digest(secret.encode(), f"{request}|{kind}|{expires}".encode(), "sha256")
+            result = {"expires":expires,"signature":base64.urlsafe_b64encode(mac).decode().rstrip("=")}
+        else:
+            query = parse_qs(urlparse(handler.path).query)
+            if "id" in query:
+                request = query["id"][0]
+                if not FORM_ID.fullmatch(request):
+                    raise ValueError()
+                file = config.parent / ("odpoved-"+request+".json")
+                if file.stat().st_size > 5100000:
+                    raise ValueError()
+                answer = json.loads(file.read_text())
+                if answer.get("crmFormRequest") != request:
+                    raise ValueError()
+                result = {"answer":answer}
+            else:
+                result = {"ids":[f.stem[7:] for f in config.parent.glob("odpoved-*.json") if FORM_ID.fullmatch(f.stem[7:])]}
+        return json_response(handler, 200, {"ok":True, **result})
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        handler.log_message("form-api: %s (%s)", type(exc).__name__, getattr(exc,"errno",None))
+        return json_response(handler, 503, {"ok":False,"error":"Zkontrolujte připojení Google Disku."})
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "FILIPCRMStorage/1.0"
 
@@ -254,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         ensure_dirs()
         parsed = urlparse(self.path)
+        if parsed.path == "/form-inbox":
+            return form_api(self)
         if parsed.path == "/status":
             state = read_state()
             json_response(self, 200, {
@@ -325,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             json_response(self, 400, {"ok": False, "error": "Neplatný JSON: " + str(e)})
             return
+        if parsed.path == "/form-ticket":
+            return form_api(self,payload)
         if parsed.path == "/client-file":
             try:
                 file = store_client_file(payload.get("clientId"), payload)

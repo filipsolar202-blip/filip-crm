@@ -34,7 +34,7 @@ window.ClientMailTemplates=(()=>{
     ? 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžeš změny doplnit v dotazníku níže. Jestli teď kontrolu řešit nechceš, dej mi prosím jen vědět.'
     : 'Až podklady od pojišťovny dorazí, stačí mi je přeposlat odpovědí na tento e-mail. Pokud se něco změnilo, můžete změny doplnit v dotazníku níže. Jestli teď kontrolu řešit nechcete, dejte mi prosím jen vědět.');
   }
-  const instructions=informal?'Otevřeš ho na telefonu i počítači. Po vyplnění stáhni odpovědi a soubor mi přilož k odpovědi na tento e-mail.':'Otevřete ho na telefonu i počítači. Po vyplnění stáhněte odpovědi a soubor mi přiložte k odpovědi na tento e-mail.';
+  const instructions=url.includes('&signature=')?(informal?'Po vyplnění klikni na „Předat vyplněný dotazník poradci“. Potvrzení uvidíš přímo ve formuláři.':'Po vyplnění klikněte na „Předat vyplněný dotazník poradci“. Potvrzení uvidíte přímo ve formuláři.'):informal?'Otevřeš ho na telefonu i počítači. Po vyplnění stáhni odpovědi a soubor mi přilož k odpovědi na tento e-mail.':'Otevřete ho na telefonu i počítači. Po vyplnění stáhněte odpovědi a soubor mi přiložte k odpovědi na tento e-mail.';
   const next=informal?'Pak podklady projdu a ozvu se Ti s dalším postupem. Pokud si s něčím nebudeš vědět rady, napiš nebo zavolej.':'Pak podklady projdu a ozvu se Vám s dalším postupem. Pokud si s něčím nebudete vědět rady, napište nebo zavolejte.';
   return {subject,body:[greeting,intro,'Vyplnit dotazník:\n'+url,instructions,next,informal?'Díky,\nFilip':'Děkuji a přeji hezký den.\nFilip Solár'].join('\n\n')};
  }

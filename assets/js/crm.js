@@ -10831,7 +10831,23 @@ function commissions_investmentTrailPctForItem(x) {
       const trail = state.trailSettings?.[current],
         fund = state.fundValues?.[current],
         pct = trail?.trailPct ?? fund?.trailPct;
-      if (pct !== undefined && pct !== null && String(pct).trim() !== '') return parseMoney(pct) || 0;
+      if (pct !== undefined && pct !== null && String(pct).trim() !== '') {
+        const rate=parseMoney(pct)||0, rule=fund?.legacyTrailBefore;
+        if(!rule?.date || !Number.isFinite(Number(rule.pct)))return rate;
+        const clientId=x.clientId??x.client?.id;
+        const clients=clientId==null?state.clients.map(c=>c.id):[clientId];
+        let value=0,weighted=0;
+        for(const id of clients){
+          const rows=fundPerformance_fkiRowsFor(id,current).filter(r=>!invIsFutureWithdrawal(r));
+          const allocation=liquidity_redemptionAllocations(rows);
+          for(const row of rows.filter(r=>!invIsWithdrawal(r))){
+            const amount=allocation.remaining(row), purchased=invPaymentDate(row)||invEmissionDate(row);
+            value+=amount;
+            weighted+=amount*(purchased&&purchased<rule.date?Number(rule.pct):rate);
+          }
+        }
+        return value?weighted/value:rate;
+      }
       current = trail?._aliasTo || fund?._aliasTo || fund?.aliasKey || '';
     }
   }
@@ -16142,7 +16158,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundComment = fundPerformance_defaultFundComment,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
-const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.02-3';
+const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
 const VERSION_NOTE = 'Celkový orientační odhad FKI vedle ověřené hodnoty na kartě klienta.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';

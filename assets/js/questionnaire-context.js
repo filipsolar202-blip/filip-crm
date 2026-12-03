@@ -10,12 +10,33 @@ window.FormContext=(()=>{
  const pattern=new RegExp('(?<![\\p{L}])('+[...mapping.keys()].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{L}])','gu');
  const text=s=>tone==='informal'?String(s).replace(pattern,x=>mapping.get(x)):String(s);
  function apply(){if(tone!=='informal')return;const roots=document.querySelectorAll('#clientHelp,h1,h2,h3,h4,label,legend,button,summary,.note,.muted,.hint,.q-hint,[role="status"],#heading,#status,#errors,.error,.notice,.lead,.sub,.help,.intro p');for(const root of roots){if(root.closest('.report-approved,[data-user-content]'))continue;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(n.parentElement.closest('textarea,input,script,style,[data-user-content]'))continue;const value=text(n.data);if(value!==n.data)n.data=value;}}}
- function start(){if(fields.contractNumber){const note=document.createElement('p');note.className='note';note.textContent='Ke smlouvě: '+[fields.insurer,fields.contractNumber].filter(Boolean).join(' · ');(document.querySelector('main')||document.body).prepend(note);}apply();let queued=false;new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(()=>{queued=false;apply();});}}).observe(document.body,{childList:true,subtree:true,characterData:true});}
+ function start(){if(params.has('signature')){const help=document.getElementById('clientHelp');if(help)help.innerHTML='<summary>Jak předat odpovědi</summary><p>Po vyplnění použijte tlačítko Předat vyplněný dotazník poradci a vyčkejte na potvrzení.</p>';}if(fields.contractNumber){const note=document.createElement('p');note.className='note';note.textContent='Ke smlouvě: '+[fields.insurer,fields.contractNumber].filter(Boolean).join(' · ');(document.querySelector('main')||document.body).prepend(note);}apply();let queued=false;new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(()=>{queued=false;apply();});}}).observe(document.body,{childList:true,subtree:true,characterData:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+ const direct=params.has('signature')&&params.has('expires')&&params.has('request');
+ const submitLabel='Předat vyplněný dotazník poradci';
+ let sending=false, previous=null;
+ async function submit(data,formId){
+  if(sending)return;
+  sending=true;
+  const request=params.get('request');
+  const answer={...data,crmFormRequest:request};
+  const fingerprint=JSON.stringify({...answer,createdAt:null,submittedAt:null});
+  if(previous?.fingerprint!==fingerprint)previous={fingerprint,body:JSON.stringify({data:answer,formId,expires:Number(params.get('expires')),signature:params.get('signature')})};
+  const dialog=document.createElement('dialog'),message=document.createElement('p'),close=document.createElement('button');
+  dialog.append(message,close);document.body.append(dialog);close.textContent='Zavřít';close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();message.textContent='Předávám odpovědi poradci…';dialog.showModal();
+  try{
+   const response=await fetch('https://script.google.com/macros/s/AKfycbykeXduh895EDXk_vHTZicTvGEYWfPjfgGpKK4CZNZl9hkC1Sh9X5-NoLWtFGnuaUBf/exec',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:previous.body,signal:AbortSignal.timeout(60000)});
+   const receipt=await response.json();
+   if(!response.ok||receipt.ok!==true||receipt.request!==request)throw Error(receipt.error||'Příjem se nepodařilo potvrdit.');
+   message.textContent='Hotovo. Poradce obdržel vyplněný dotazník.';
+  }catch(error){message.textContent='Předání není potvrzené. '+(error.message||'')+' Odpovědi jsou stále ve formuláři. Zkuste předání znovu.';}
+  finally{sending=false;}
+ }
  function returnGuide(){
+  if(direct)return '<p>Odpovědi předáte přímo poradci tlačítkem na konci dotazníku.</p>';
   const email=brand==='mantra'?'filip.solar@mantra-finance.cz':'f.solar@fair-life.cz';
   const steps=tone==='informal'?['Stáhni hotové odpovědi tlačítkem na této stránce. Soubor JSON najdeš ve Stažených souborech.','Otevři e-mail pro poradce','Přilož stažený soubor pomocí sponky a zprávu odešli.']:['Stáhněte hotové odpovědi tlačítkem na této stránce. Soubor JSON najdete ve Stažených souborech.','Otevřete e-mail pro poradce','Přiložte stažený soubor pomocí sponky a zprávu odešlete.'];
   return `<section class="return-guide"><h3>Jak odeslat odpovědi poradci</h3><ol><li>${steps[0]}</li><li>${steps[1]} · <a href="mailto:${email}?subject=Vypln%C4%9Bn%C3%BD%20dotazn%C3%ADk">${email}</a>.</li><li>${steps[2]}</li></ol></section>`;
  }
- const documents=Array.isArray(raw.documents)?raw.documents.filter(x=>['identity','statements','source'].includes(x)):[];return {returnGuide,fields,tone,brand,text,documents,lifeSeed:raw.lifeSeed,lifeRef:typeof raw.lifeRef==='string'&&raw.lifeRef.length<=100?raw.lifeRef:null};
+ const documents=Array.isArray(raw.documents)?raw.documents.filter(x=>['identity','statements','source'].includes(x)):[];return {direct,submit,submitLabel,returnGuide,fields,tone,brand,text,documents,lifeSeed:raw.lifeSeed,lifeRef:typeof raw.lifeRef==='string'&&raw.lifeRef.length<=100?raw.lifeRef:null};
 })();
