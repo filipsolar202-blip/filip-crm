@@ -3,6 +3,24 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 await page.locator('#libTitle').fill('Nabídka <test>');await page.locator('#libDate').fill('2026-11-05');await page.locator('#libArea').selectOption('life');await page.locator('#libText').fill('Klient: Děkuji.\nPoradce: <img src=x onerror=alert(1)>');await page.locator('#libSave').click();assert.equal(await page.locator('#clientLibraryEditor').isVisible(),false);assert.equal(await page.evaluate(()=>findClient(2).emailArchive),undefined);assert.match(await page.evaluate(()=>historyMini(findClient(1),[],[],[])),/E-mail · Nabídka &lt;test&gt;/);assert.equal(await page.locator('#clientDetail img[src="x"]').count(),0);await page.reload();await page.waitForFunction(()=>window.CrmLibrary&&typeof state!=='undefined');assert.equal(await page.evaluate(()=>findClient(1).emailArchive[0].date),'2026-11-05');
 await page.evaluate(()=>{selectedClientId=1;clientSection='documents';renderClientDetail();CrmLibrary.open(1,'document','fki');});await page.locator('#libTitle').fill('Nabídka fondu');await page.locator('#libFile').setInputFiles({name:'nabidka.txt',mimeType:'text/plain',buffer:Buffer.from('Test nabídky')});await page.locator('#libSave').click();await page.waitForFunction(()=>!document.querySelector('#clientLibraryEditor')?.classList.contains('show'));assert.equal(await page.evaluate(()=>findClient(1).documents[0].area),'fki');assert.match(await page.evaluate(()=>CrmLibrary.view(findClient(1),'document','portfolio')),/Nabídka fondu/);assert.doesNotMatch(await page.evaluate(()=>CrmLibrary.view(findClient(1),'document','life')),/Nabídka fondu/);
 await page.evaluate(()=>CrmLibrary.open(1,'email','life',findClient(1).emailArchive[0].id));await page.locator('#libText').fill('Upravená konverzace');await page.locator('#libSave').click();assert.equal(await page.evaluate(()=>findClient(1).emailArchive[0].revisions.length),1);await page.evaluate(()=>CrmLibrary.remove(1,'email',findClient(1).emailArchive[0].id));assert.equal(await page.evaluate(()=>CrmLibrary.history(findClient(1)).filter(x=>x.kind==='email').length),0);await page.evaluate(()=>CrmLibrary.remove(1,'email',findClient(1).emailArchive[0].id,true));assert.equal(await page.evaluate(()=>CrmLibrary.history(findClient(1)).filter(x=>x.kind==='email').length),1);
+const mailRows=await page.evaluate(()=>{
+  const client={...findClient(1),clientForms:[
+    {id:'sent',formId:'life',sentDate:'2026-11-05',subject:'První pozvánka'},
+    {id:'again',formId:'life',sentDate:'2026-11-05',subject:'Druhá pozvánka'},
+    {id:'draft',formId:'car',subject:'Pouze připraveno'}
+  ]};
+  const activity={formRequestId:'sent',type:'Email',completed:true,date:'2026-11-05'};
+  const area=document.createElement('section');
+  area.innerHTML=historyMini(client,[{...activity,text:'Odeslán formulář Život dne 2026-11-05'},
+    {...activity,text:'Přijaty odpovědi · Život'}, {...activity,completed:false,text:'Připomenout dotazník'}],[],[]);
+  return [...area.querySelectorAll('article')].map(e=>e.textContent);
+});
+assert.equal(mailRows.filter(t=>t.includes('Odeslaný e-mail · Životní pojištění')).length,2);
+assert(mailRows.some(t=>t.includes('První pozvánka')&&t.includes('2026-11-05')));
+assert(!mailRows.some(t=>t.includes('Pouze připraveno')||t.includes('Odeslán formulář')));
+assert(mailRows.some(t=>t.includes('Přijaty odpovědi')&&!t.includes('Odeslaný e-mail')));
+assert(mailRows.some(t=>t.includes('Připomenout dotazník')&&t.includes('Naplánováno')));
+assert.match(await page.evaluate(()=>CrmLibrary.view(findClient(1),'email')),/Uloženo /);
 const roundtrip=await page.evaluate(async()=>{const x=await CrmLibrary.portable(state);return normalizeState(JSON.parse(JSON.stringify(x))).clients[0];});assert(roundtrip.documents[0].file.dataUrl);assert.equal(roundtrip.emailArchive.length,1);
 const diskBackup=await page.evaluate(async()=>{const source=structuredClone(state),file=source.clients[0].documents[0].file;file.fileRef='clientDocuments/1/test.txt';delete file.dataUrl;const originalFetch=window.fetch;window.fetch=async()=>new Response(new Blob(['disk payload'],{type:'text/plain'}));try{const portable=await CrmLibrary.portable(source);return {embedded:portable.clients[0].documents[0].file.dataUrl,unchanged:!source.clients[0].documents[0].file.dataUrl};}finally{window.fetch=originalFetch;}});assert.match(diskBackup.embedded,/^data:text\/plain;base64,/);assert(diskBackup.unchanged);
 const mergeCheck=await page.evaluate(()=>{const a={documents:[{id:'same',updatedAt:'2026-11-01',title:'old'}]},b={documents:[{id:'same',updatedAt:'2026-11-02',title:'new'},{id:'other',title:'second'}],emailArchive:[{id:'mail'}]};CrmLibrary.merge(a,b);return a;});assert.equal(mergeCheck.documents.length,2);assert.equal(mergeCheck.documents[0].title,'new');assert.equal(mergeCheck.emailArchive.length,1);

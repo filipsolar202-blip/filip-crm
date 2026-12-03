@@ -432,7 +432,7 @@ function confirmPreparedClientMail() {
  const d=clientMailDrafts[0];if(!d?.clientId||d.recorded)return;
  const date=val('mailPreparedDate'),reminder=val('mailPreparedReminder');
  if(!date||date>today()||reminder&&reminder<date)return alert('Zkontrolujte datum odeslání a připomenutí.');
- const before=structuredClone(state);addActivity(d.clientId,'Email',d.subject||'Odeslán e-mail klientovi',true);const a=state.activities.at(-1);a.date=date;a.completedAt=date;a.senderEmail=d.from;
+ const before=structuredClone(state);addActivity(d.clientId,'Email',d.subject||'Odeslán e-mail klientovi',true);const a=state.activities.at(-1);a.date=date;a.completedAt=date;a.senderEmail=d.from;a.sentMailSubject=d.subject||a.text;
  if(reminder)state.activities.push({id:activities_aUid(),clientId:d.clientId,type:'Email',recordKind:'activity',date:reminder,text:'Připomenout e-mail · '+(d.subject||'kontakt klienta'),completed:false,outcome:'agreed',createdAt:today()});
  if(!persist()){state=before;return;}d.recorded=true;closeModal('clientMailDraft');renderAll();saveToast('Odeslání a připomenutí uloženo');
 }
@@ -4685,12 +4685,26 @@ function clientPerformanceMini(rows, year) {
 function dealsMini(rows, year) {
   return `${clientPerformanceMini(rows, year)}<div class="table-wrap"><table><thead><tr><th>Datum</th><th>Kategorie</th><th>Produkt</th><th>Objem</th><th>BJ</th><th>Oček. provize</th><th>Akce</th></tr></thead><tbody>${rows.map(d => `<tr><td>${esc(d.date || '')}</td><td>${esc(d.category || '')}</td><td><b>${esc(d.product || '')}</b><br><span class="note">${esc(d.company || '')}</span></td><td class="money">${money(dealVolume(d))}</td><td class="num">${num(dealBJ(d))}</td><td class="money">${money(dealCash(d, yearOf(d.date)))}</td><td><button class="btn slim" onclick="openDealModal(${d.clientId},${d.id})">Upravit</button></td></tr>`).join('') || '<tr><td colspan="7" class="note">Bez obchodů.</td></tr>'}</tbody></table></div>`;
 }
+function sentFormTimeline(c) {
+  return (c.clientForms || []).filter(r => r.sentDate && r.formId !== 'bank-docs').map(r => ({
+    kind:'email', d:r.sentDate, title:'Odeslaný e-mail · ' + (CrmForms.formName(r.formId) || r.name || 'Dotazník'),
+    text:r.subject || '', meta:r.email || '', requestId:r.id
+  }));
+}
+function activityTimeline(a) {
+  const sent = a.type === 'Email' && a.completed && (a.sentMailSubject || a.senderEmail || a.emailWait || a.reportId || /^Odeslán e-mail · |^Smlouva: /.test(a.text || ''));
+  if (sent) return {kind:'email', d:a.emailWait?.sentDate || a.date, time:a.time, title:'Odeslaný e-mail', text:a.sentMailSubject || a.emailWait?.topic || String(a.text || '').replace(/^Odeslán e-mail · /,''), meta:''};
+  return {kind:'activity', d:a.date, time:a.time || '', title:a.type || 'Aktivita', text:a.text || '', meta:a.outcome === 'realized' || a.completed ? 'Dokončeno' : 'Naplánováno'};
+}
 function historyMini(c, acts, contracts, deals) {
+  const formMail = sentFormTimeline(c);
+  const sentForms = new Map(formMail.map(row => [row.requestId,row]));
   const notes = clientNotes(c.id), opportunities = state.opportunities.filter(o=>String(o.clientId)===String(c.id)), items = [
     ...CrmLibrary.history(c),
-    ...acts.map(a => ({kind:'activity', d:a.date, time:a.time || '', title:a.type || 'Aktivita', text:a.text || '', meta:a.outcome === 'realized' || a.completed ? 'Dokončeno' : 'Naplánováno'})),
+    ...formMail,
+    ...acts.filter(a => !(sentForms.has(a.formRequestId) && a.completed && /^Odeslán formulář /.test(a.text))).map(activityTimeline),
     ...notes.map(n => ({kind:'note', d:n.date, time:'', title:n.title || 'Poznámka', text:n.text || n.body || '', meta:noteTags(n).join(' · ')})),
-    ...opportunities.flatMap(o => (o.history || []).map(l => ({kind:'case', d:l.d, time:l.time || '', title:'Obchodní případ · ' + (o.product || o.category || ''), text:l.t || '', meta:caseStage(o.status)}))),
+    ...opportunities.flatMap(o => (o.history || []).filter(l => !(sentForms.get(o.formRequestId)?.d === l.d && /^Odeslán dotazník · /.test(l.t))).map(l => ({kind:'case', d:l.d, time:l.time || '', title:'Obchodní případ · ' + (o.product || o.category || ''), text:l.t || '', meta:caseStage(o.status)}))),
     ...contracts.flatMap(s => (s.log || []).map(l => ({kind:'contract', d:l.d, time:l.time || '', title:'Smlouva · ' + (s.product || s.type || ''), text:l.t || '', meta:s.company || ''}))),
     ...deals.map(d => ({kind:'deal', d:d.date, time:'', title:'Uzavřený obchod · ' + (d.product || d.category || ''), text:[d.company, num(dealBJ(d)) + ' BJ', money(dealVolume(d))].filter(Boolean).join(' · '), meta:d.category || ''}))
   ].filter(x => x.d || x.text).sort((a, b) => String((b.d || '') + ' ' + (b.time || '')).localeCompare(String((a.d || '') + ' ' + (a.time || ''))));

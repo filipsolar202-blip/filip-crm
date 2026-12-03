@@ -339,7 +339,7 @@
         box.innerHTML=`<summary>Návaznosti obchodů · dnes ${tasks.filter(a=>a.date===day()).length} · čekám ${waits.length} · SMS ${sms.length} · po termínu ${tasks.filter(a=>a.date&&a.date<day()).length}</summary><div class="actions">${button('Dnes vyřešit','queue',{kind:'today'})}${button('Čekám na klienta','queue',{kind:'waiting'})}${button('Připravené SMS','queue',{kind:'sms'})}${button('Po termínu','queue',{kind:'overdue'})}${button('Šablony postupů','templates')}${button('Analýza pracnosti','analysis')}</div><p class="note">Kontroly se dopočítají při otevření CRM. Zavřená aplikace neposílá upozornění na pozadí.</p>`;box.open=old;}
     }
     if(section==='clients'&&typeof selectedClientId!=='undefined'&&selectedClientId){
-      const root=$('clientDetail');if(root){let box=$('workflowClient');if(!box){box=document.createElement('details');box.id='workflowClient';box.className='card';root.append(box);}
+      const root=$('clientDetail');if(clientSection==='emails')$('workflowClient')?.remove();else if(root){let box=$('workflowClient');if(!box){box=document.createElement('details');box.id='workflowClient';box.className='card';root.append(box);}
         const list=sources(state).filter(x=>same(x.row.clientId,selectedClientId)), waits=state.activities.filter(a=>same(a.clientId,selectedClientId)&&a.emailWait);
         box.innerHTML=`<summary>Návaznosti a čekání na klienta</summary><div class="actions">${button('E-mail odeslán – čekám na odpověď','email',{client:selectedClientId})}${list.map(x=>button((x.signed?'Podepsáno: ':'')+(x.row.product||x.row.category),'source',{source:sourceKey(x.row)})).join('')}</div>${waits.map(waitHtml).join('')}`;
       }
