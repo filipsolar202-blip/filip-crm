@@ -24,6 +24,7 @@ window.CrmForms=(()=>{
  function history(c){const rows=(c?items(c).map(r=>({r,c})):all()).sort((a,b)=>String(b.r.updatedAt).localeCompare(String(a.r.updatedAt)));return `<div class="table-wrap"><table><thead><tr><th>Klient</th><th>Formulář</th><th>Odesláno</th><th>Stav</th><th>Připomenout</th><th></th></tr></thead><tbody>${rows.map(({r,c})=>`<tr><td>${esc(c?clientName(c):(r.email||'Anonymní'))}</td><td>${esc(form(r.formId)?.name||r.name)}</td><td>${esc(r.sentDate||'—')}</td><td>${r.responses?.length?'Odpovědi přijaty':r.sentDate?'Čeká na odpovědi':r.source==='client-report'?'Připraveno v klientském přehledu':r.formId==='bank-docs'?'Rozpracované podklady':'Přijatý soubor'}</td><td>${esc(r.reminderDate||'—')}</td><td><button class="btn slim" onclick="CrmForms.openRecord('${esc(r.id)}')">Otevřít</button></td></tr>`).join('')||'<tr><td colspan="6">Zatím bez odeslaných nebo přijatých formulářů.</td></tr>'}</tbody></table></div>`;}
  const inboxBase='http://127.0.0.1:48730';
  let receivedIds=[],inboxError=false;
+ const inboxDetails=new Map();
  let folderPromise;
  function handleStore(mode,action){return new Promise((resolve,reject)=>{
   const open=indexedDB.open('filip-crm-form-inbox',1);
@@ -44,7 +45,7 @@ window.CrmForms=(()=>{
    return {expires,signature:btoa(String.fromCharCode(...new Uint8Array(mac))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')};
   }
   const id=new URL(path,location.href).searchParams.get('id');
-  if(id){if(!/^[a-f0-9-]{36}$/.test(id))throw Error();const answer=await read('odpoved-'+id+'.json');if(answer.crmFormRequest!==id)throw Error();return {answer};}
+  if(id){if(!/^[a-f0-9-]{36}$/.test(id))throw Error();const file=await (await dir.getFileHandle('odpoved-'+id+'.json')).getFile();const answer=JSON.parse(await file.text());if(answer.crmFormRequest!==id)throw Error();return {answer,receivedAt:file.lastModified};}
   const ids=[];for await(const name of dir.keys()){const match=/^odpoved-([a-f0-9-]{36})\.json$/.exec(name);if(match)ids.push(match[1]);}return {ids};
  }
  async function connectInbox(){try{
@@ -72,15 +73,26 @@ window.CrmForms=(()=>{
   }catch{if(prepared===item&&document.getElementById('formsStatus'))document.getElementById('formsStatus').textContent='Přímé předání není dostupné. Ve Formulářích klikněte na Připojit složku z Google Disku.';}
  }
  function unseen(){return receivedIds.filter(id=>!state.dismissedFormDeliveries?.includes(id)&&!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
- function inboxRows(){return unseen().map(id=>{
-  const match=all().find(x=>x.r.id===id);
-  const label=match?[form(match.r.formId)?.name,match.c&&clientName(match.c)].filter(Boolean).join(' · '):'Přijatý dotazník';
-  return `<div class="form-inbox-row"><button class="btn" onclick="CrmForms.openInbox('${id}')">${esc(label)} · Zkontrolovat</button><button class="btn slim" onclick="CrmForms.dismissInbox('${id}')">Odebrat z přijatých</button></div>`;
+ function inboxRows(){return unseen().sort((a,b)=>(inboxDetails.get(a)?.at||Infinity)-(inboxDetails.get(b)?.at||Infinity)||a.localeCompare(b)).map(id=>{
+  const match=all().find(x=>x.r.id===id),details=inboxDetails.get(id);
+  const name=details?.name||(match?.c&&clientName(match.c))||'Jméno neuvedeno';
+  const kind=form(details?.formId||match?.r.formId)?.name||'Neurčený typ dotazníku';
+  const time=details?.at?new Date(details.at).toLocaleString('cs-CZ',{dateStyle:'short',timeStyle:'short'}):'';
+  return `<div class="form-inbox-row"><button class="btn" onclick="CrmForms.openInbox('${id}')"><strong>${esc(name)}</strong> · ${esc(kind)} · Zkontrolovat</button>${time?'<small>'+esc(time)+'</small>':''}<button class="btn slim" onclick="CrmForms.dismissInbox('${id}')">Odebrat z přijatých</button></div>`;
 
  }).join(' ')||(inboxError?'Schránka není dostupná. Zkontrolujte diskového pomocníka.':'Žádné nové odpovědi.');}
  async function pollInbox(){
   if(document.hidden)return;
-  try{const res=await inboxFetch('/form-inbox');receivedIds=res.ids.filter(id=>/^[a-f0-9-]{36}$/.test(id));inboxError=false;}catch{inboxError=true;}
+  try{const res=await inboxFetch('/form-inbox');receivedIds=res.ids.filter(id=>/^[a-f0-9-]{36}$/.test(id));inboxError=false;
+   for(const id of unseen()){
+    if(inboxDetails.has(id))continue;
+    try{
+     const {answer,receivedAt}=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));
+     const parsed=await parse(answer);
+     inboxDetails.set(id,{name:parsed.name,formId:parsed.formId,at:Number(receivedAt)||0});
+    }catch{/* Jeden nečitelný soubor neblokuje ostatní odpovědi. */}
+   }
+  }catch{inboxError=true;}
   paintInbox();
  }
  function paintInbox(){
@@ -106,7 +118,7 @@ window.CrmForms=(()=>{
  }
  async function openInbox(id){try{const result=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));await preview(result.answer,'Odpovědi ze schránky');pending.deliveryId=id;}catch{alert('Odpovědi se nepodařilo načíst. Zkontrolujte synchronizaci Disku.');}}
  window.addEventListener('load',pollInbox);window.addEventListener('focus',pollInbox);setInterval(pollInbox,60000);
- function content(c){return `<div class="card"><div class="toolbar"><h2>Formuláře${c?' · '+esc(clientName(c)):''}</h2><button class="btn primary" onclick="CrmForms.upload(${c?Number(c.id):'null'})">Nahrát odpovědi / čtečka JSON</button></div>${c?'':'<h3>Přijaté dotazníky</h3><button class="btn" onclick="CrmForms.connectInbox()">Připojit složku z Google Disku</button><div id="formsInboxList">'+inboxRows()+'</div>'}<div class="forms-grid"><article class="mini-card"><h3>Podklady banky</h3><p class="note">ČS · KB · ČSOB · seznam pro klienta</p><button class="btn" onclick="CrmBankDocs.open(${c?Number(c.id):'null'})">Otevřít podklady banky</button></article>${catalogue.filter(f=>!f.archived).map(f=>`<article class="mini-card"><h3>${esc(f.name)}</h3>${f.path?`<p class="note">FairLife / Mantra · pro počítač i telefon</p><button class="btn" onclick="CrmForms.prepare('${f.id}',${c?Number(c.id):'null'})">Připravit odeslání</button>`:'<span class="badge">Připravuje se</span>'}</article>`).join('')}</div><h3>Odeslané a přijaté formuláře</h3>${history(c)}</div>`;}
+ function content(c){return `<div class="card"><div class="toolbar"><h2>Formuláře${c?' · '+esc(clientName(c)):''}</h2><button class="btn primary" onclick="CrmForms.upload(${c?Number(c.id):'null'})">Nahrát odpovědi / čtečka JSON</button></div><div class="forms-grid"><article class="mini-card"><h3>Podklady banky</h3><p class="note">ČS · KB · ČSOB · seznam pro klienta</p><button class="btn" onclick="CrmBankDocs.open(${c?Number(c.id):'null'})">Otevřít podklady banky</button></article>${catalogue.filter(f=>!f.archived).map(f=>`<article class="mini-card"><h3>${esc(f.name)}</h3>${f.path?`<p class="note">FairLife / Mantra · pro počítač i telefon</p><button class="btn" onclick="CrmForms.prepare('${f.id}',${c?Number(c.id):'null'})">Připravit odeslání</button>`:'<span class="badge">Připravuje se</span>'}</article>`).join('')}</div>${c?'':'<h3>Přijaté dotazníky</h3><button class="btn" onclick="CrmForms.connectInbox()">Připojit složku z Google Disku</button><div id="formsInboxList">'+inboxRows()+'</div>'}<h3>Odeslané a přijaté formuláře</h3>${history(c)}</div>`;}
  function render(){document.getElementById('formsContent').innerHTML=content(null);}
  function view(c){return content(c);}
  function refresh(){renderActiveView();if(document.querySelector('#clients.active')&&selectedClientId)renderClientDetail();}

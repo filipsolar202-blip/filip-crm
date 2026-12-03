@@ -258,7 +258,7 @@ def form_api(handler, ticket=None):
                 answer = json.loads(file.read_text())
                 if answer.get("crmFormRequest") != request:
                     raise ValueError()
-                result = {"answer":answer}
+                result = {"answer":answer, "receivedAt":int(file.stat().st_mtime * 1000)}
             else:
                 result = {"ids":[f.stem[7:] for f in config.parent.iterdir() if f.name.startswith("odpoved-") and f.suffix==".json" and FORM_ID.fullmatch(f.stem[7:])]}
         return json_response(handler, 200, {"ok":True, **result})
