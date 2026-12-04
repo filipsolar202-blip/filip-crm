@@ -4,7 +4,7 @@ window.CrmCompleteReport=(()=>{
  let draft=null,owner=null,mailDraft=null;
  const names={contracts:'Smlouvy a ochrana',loans:'Úvěry a financování',investments:'Investice a FKI',pensions:'Penze a budoucí příjem',closing:'Další krok pro Vaši rodinu'};
  const date=v=>v?clientOutput_xDate(v):'Neuvedeno';
- const money=v=>v===''||v==null?'Neuvedeno':clientOutput_xMoney(v);
+ const money=v=>v==null||!String(v).trim()?'Neuvedeno':typeof v==='string'&&!Number.isFinite(Number(v))?v:clientOutput_xMoney(v);
  const key=x=>[x.area,x.key||x.isin,x.company,x.product].join('|');
  const tone=(c,d)=>d.toneOverride||c.communicationTone||'formal';
  const informal=text=>text.replaceAll('Vaší situací','Tvou situací').replaceAll('Vašich cílech','Tvých cílech').replaceAll('Vás zajímá','Tě zajímá').replaceAll('Vaši blízcí','Tvoji blízcí').replaceAll('kdybyste jim nemohli vše vysvětlit sami','kdybys jim nemohl/a vše vysvětlit osobně').replaceAll('Vám to dává','Ti to dává').replaceAll('vyplňte krátký','vyplň krátký').replaceAll('mi pošlete zpět','mi pošli zpět').replaceAll('Nezavazuje Vás','Nezavazuje Tě');
