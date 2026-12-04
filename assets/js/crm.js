@@ -4054,16 +4054,18 @@ function clientEmails(c) {
   return [...new Set([...splitEmails(c?.email), ...splitEmails(c?.altEmails)])];
 }
 function campaignSegmentLabel(segment) {
-  return {all:'Všichni klienti',investice:'Investice',fki:'FKI',penze:'Penze',nemovitost:'Nemovitost',auto:'Auto'}[segment] || segment;
+  return {all:'Všichni klienti',investice:'Investice',fki:'FKI',penze:'Penze',dps:'Penzijko',nemovitost:'Nemovitost',auto:'Auto'}[segment] || segment;
 }
 function campaignClientSegments(clientId) {
   const segments = new Set(),
     classify = x => {
       const area = x.kind === 'contract' ? areaForContract(x.row) : areaForDeal(x.row),
         text = norm([x.row?.type, x.row?.source, x.row?.category, x.row?.product, x.row?.company].join(' '));
+      if(!pensions_pIsActive(x.row))return;
       if (area) segments.add(area);
+      if(area==='penze' && /\bdps\b|penzij|penzijn|penzijk/.test(text) && !/\bdip\b/.test(text))segments.add('dps');
       if (/auto|vozid|motor|moto/.test(text)) segments.add('auto');
-      if (/nemovit|majet|dum|byt|domacnost/.test(text)) segments.add('nemovitost');
+      if (area==='pojisteni' && /nemovit|majet|dum|byt|domacnost/.test(text)) segments.add('nemovitost');
     };
   clientContracts(clientId).forEach(row => classify({kind:'contract',row}));
   clientDeals(clientId).forEach(row => classify({kind:'deal',row}));
@@ -4072,20 +4074,30 @@ function campaignClientSegments(clientId) {
 }
 function campaignMatchedClients() {
   const segment = val('campaignSegment') || 'all';
-  return (state.clients || []).filter(c => segment === 'all' || campaignClientSegments(c.id).has(segment));
+  const eligible=(state.clients||[]).filter(c=>!DpsCampaign.template()||DpsCampaign.eligible(c));
+  const missing=val('campaignOwnership')==='missing';
+  const pensionIds=['dps','penze'].includes(segment)?new Set(pensions_pItems().filter(p=>segment==='penze'||p.type!=='DIP').map(p=>String(p.clientId))):null;
+  const has=new Set(segment==='all'?[]:withPortfolioReadContext(()=>eligible.filter(c=>pensionIds?pensionIds.has(String(c.id)):campaignClientSegments(c.id).has(segment)).map(c=>c.id)));
+  byId('campaignOwnership').disabled=segment==='all';
+  byId('campaignCoverage').textContent=segment==='all'?'':('S produktem '+has.size+' · Bez záznamu '+(eligible.length-has.size));
+  byId('campaignPreview').hidden=!DpsCampaign.template();
+  byId('campaignPrepare').textContent=DpsCampaign.template()?'Připravit osobní e-maily':'Potvrdit a otevřít e-mail';
+  return eligible.filter(c=>segment==='all'||(missing?!has.has(c.id):has.has(c.id)));
 }
 function campaignAlreadyReceived(clientId, subject) {
   const key = norm(subject);
   if (!key) return false;
-  return (state.campaigns || []).some(c => norm(c.subject) === key && (c.recipientIds || []).some(id => String(id) === String(clientId)));
+  return (state.campaigns || []).some(c => (norm(c.subject) === key || DpsCampaign.template() && c.kind==='dps') && (c.recipientIds || []).some(id => String(id) === String(clientId)));
 }
-function campaignBuildRecipients() {
+function campaignBuildRecipients(matched=campaignMatchedClients()) {
   const subject = val('campaignSubject').trim(),
     seen = new Set();
-  return campaignMatchedClients().map(c => {
+  const shared=new Set(),owners=new Map();
+  if(DpsCampaign.template())for(const c of state.clients)for(const email of clientEmails(c)){const k=email.toLowerCase();if(owners.has(k)&&owners.get(k)!==c.id)shared.add(k);owners.set(k,c.id);}
+  return matched.map(c => {
     const email = clientEmails(c)[0] || '',
       emailKey = norm(email);
-    if (!email || seen.has(emailKey)) return null;
+    if (!email || seen.has(emailKey) || shared.has(email.toLowerCase())) return null;
     seen.add(emailKey);
     return {client:c,email,duplicate:campaignAlreadyReceived(c.id,subject)};
   }).filter(Boolean);
@@ -4094,7 +4106,7 @@ function campaignUpdateSelectedCount() {
   const rows = campaignRecipientRows.filter(x => campaignSelectedClientIds.has(String(x.client.id))),
     count = byId('campaignSelectedCount'),
     summary = byId('campaignRecipientSummary'),
-    matched = campaignMatchedClients(),
+    matched = campaignCurrentMatches,
     withoutEmail = matched.filter(c => !clientEmails(c).length).length,
     duplicates = campaignRecipientRows.filter(x => x.duplicate).length;
   if (count) count.textContent = `${num(rows.length)} vybráno`;
@@ -4103,7 +4115,8 @@ function campaignUpdateSelectedCount() {
 function renderCampaignRecipients(reset = false) {
   const box = byId('campaignRecipients');
   if (!box) return;
-  campaignRecipientRows = campaignBuildRecipients();
+  campaignCurrentMatches = campaignMatchedClients();
+  campaignRecipientRows = campaignBuildRecipients(campaignCurrentMatches);
   const exclude = byId('campaignExcludeDuplicate')?.checked !== false;
   if (reset || !campaignRecipientsInitialized) {
     campaignSelectedClientIds = new Set(campaignRecipientRows.filter(x => !exclude || !x.duplicate).map(x => String(x.client.id)));
@@ -4136,7 +4149,8 @@ function renderCampaignHistory() {
   const box = byId('campaignHistory');
   if (!box) return;
   const rows = [...(state.campaigns || [])].sort((a,b) => String(b.sentAt || '').localeCompare(String(a.sentAt || '')));
-  box.innerHTML = rows.map(c => `<details class="campaign-history-card"><summary><span><b>${esc(c.name || c.subject || 'Kampaň')}</b><small>${esc(c.sentAt ? new Date(c.sentAt).toLocaleString('cs-CZ') : c.date || '')} · ${esc(campaignSegmentLabel(c.segment || 'all'))}</small></span><span class="badge green">${num((c.recipients || []).length)} příjemců</span></summary><div class="campaign-history-body"><div><span class="note">Předmět</span><b>${esc(c.subject || '')}</b></div><div class="campaign-message-preview">${esc(c.body || '')}</div><div class="chips">${(c.recipients || []).map(r => `<span class="chip">${esc(r.name || r.email)} · ${esc(r.email)}</span>`).join('')}</div></div></details>`).join('') || '<p class="note">Zatím nebyla potvrzena žádná e-mailová kampaň.</p>';
+  DpsCampaign.badge();
+  box.innerHTML = rows.map(c => c.kind==='dps'?DpsCampaign.history(c):`<details class="campaign-history-card"><summary><span><b>${esc(c.name || c.subject || 'Kampaň')}</b><small>${esc(c.sentAt ? new Date(c.sentAt).toLocaleString('cs-CZ') : c.date || '')} · ${esc(campaignSegmentLabel(c.segment || 'all'))}</small></span><span class="badge green">${num((c.recipients || []).length)} příjemců</span></summary><div class="campaign-history-body"><div><span class="note">Předmět</span><b>${esc(c.subject || '')}</b></div><div class="campaign-message-preview">${esc(c.body || '')}</div><div class="chips">${(c.recipients || []).map(r => `<span class="chip">${esc(r.name || r.email)} · ${esc(r.email)}</span>`).join('')}</div></div></details>`).join('') || '<p class="note">Zatím nebyla potvrzena žádná e-mailová kampaň.</p>';
 }
 function renderCampaigns() {
   const sender = byId('campaignSenderEmail');
@@ -4149,6 +4163,7 @@ function campaignLaunchMailto(url) {
   window.location.href = url;
 }
 function confirmCampaignEmail() {
+  if(DpsCampaign.template())return DpsCampaign.prepare();
   const sender = val('campaignSenderEmail').trim(),
     name = val('campaignName').trim(),
     subject = val('campaignSubject').trim(),
@@ -16264,7 +16279,7 @@ let state = loadState(),
   diskSavePending = false,
   diskLoadDone = false;
 let fkReportManualItems = [];
-let campaignSelectedClientIds = new Set(),
+let campaignCurrentMatches = [], campaignSelectedClientIds = new Set(),
   campaignRecipientRows = [],
   campaignRecipientsInitialized = false;
 let investmentScenario = {

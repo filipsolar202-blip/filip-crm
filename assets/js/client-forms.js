@@ -82,7 +82,7 @@ window.CrmForms=(()=>{
   document.getElementById('formsLink').placeholder=waiting?'Odkaz se vytvoří automaticky':'';
   document.getElementById('formsStatus').textContent=message;
  }
- function unseen(){return receivedIds.filter(id=>!state.dismissedFormDeliveries?.includes(id)&&!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
+ function unseen(){return receivedIds.filter(id=>!DpsCampaign.match(id)&&!state.dismissedFormDeliveries?.includes(id)&&!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
  function inboxRows(){return unseen().sort((a,b)=>(inboxDetails.get(a)?.at||Infinity)-(inboxDetails.get(b)?.at||Infinity)||a.localeCompare(b)).map(id=>{
   const match=all().find(x=>x.r.id===id),details=inboxDetails.get(id);
   const name=details?.name||(match?.c&&clientName(match.c))||'Jméno neuvedeno';
@@ -94,6 +94,11 @@ window.CrmForms=(()=>{
  async function pollInbox(){
   if(document.hidden)return;
   try{const res=await inboxFetch('/form-inbox');receivedIds=res.ids.filter(id=>/^[a-f0-9-]{36}$/.test(id));inboxError=false;
+   for(const id of receivedIds){
+    const event=DpsCampaign.match(id);
+    if(event&&!event.r[event.k+'At']){try{const {answer,receivedAt}=await inboxFetch('/form-inbox?id='+id);DpsCampaign.accept(id,answer,receivedAt);}catch{inboxError=true;}}
+   }
+   DpsCampaign.badge();
    for(const id of unseen()){
     if(inboxDetails.has(id))continue;
     try{

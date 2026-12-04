@@ -151,17 +151,17 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
       <div class="grid campaign-layout">
         <div class="card span-5">
           <div class="eyebrow">Nová kampaň</div><h2>Hromadný e-mail</h2>
-          <p class="note">Potvrzením příjemců se kampaň považuje za odeslanou, zapíše se klientům do historie a otevře se ve vašem e-mailovém programu.</p>
-          <div class="form-grid campaign-form">
+          <p class="note">Pro penzijní kampaň vznikne samostatný e-mail s osobním odkazem pro každého vybraného klienta.</p>
+          <div class="form-grid campaign-form"><div class="field full"><label for="campaignTemplate">Šablona</label><select id="campaignTemplate" onchange="DpsCampaign.select()"><option value="">Vlastní hromadný e-mail</option><option value="dps">FairLife · Kolik můžu mít v 65 letech?</option></select></div>
             <div class="field full"><label>Odesílatel</label><input id="campaignSenderEmail" type="text" readonly value="Automaticky podle správce klienta"><span class="note">Smíšený výběr se rozdělí na e-mail FairLife a Mantra.</span></div>
             <div class="field full"><label>Název kampaně</label><input id="campaignName" placeholder="např. Novinky k investicím"></div>
             <div class="field full"><label>Předmět e-mailu</label><input id="campaignSubject" placeholder="Předmět pro klienty" oninput="renderCampaignRecipients(true)"></div>
             <div class="field full"><label>Text zprávy</label><textarea id="campaignBody" class="campaign-message" placeholder="Dobrý den, ..."></textarea></div>
-            <div class="field full"><label>Cílová skupina</label><select id="campaignSegment" onchange="renderCampaignRecipients(true)"><option value="all">Všichni klienti</option><option value="investice">Investice</option><option value="fki">FKI</option><option value="penze">Penze</option><option value="nemovitost">Nemovitost</option><option value="auto">Auto</option></select></div>
+            <div class="field full"><label>Cílová skupina</label><select id="campaignSegment" onchange="renderCampaignRecipients(true)"><option value="all">Všichni klienti</option><option value="investice">Investice</option><option value="fki">FKI</option><option value="penze">Penze včetně DIP</option><option value="dps">Penzijko (DPS / připojištění)</option><option value="nemovitost">Nemovitost</option><option value="auto">Auto</option></select></div><div class="field full"><label for="campaignOwnership">Evidence produktu v CRM</label><select id="campaignOwnership" onchange="renderCampaignRecipients(true)"><option value="has">S evidovaným produktem</option><option value="missing">Bez evidovaného produktu</option></select><span class="note" id="campaignCoverage"></span></div>
           </div>
           <label class="check-row" style="margin-top:10px"><input type="checkbox" id="campaignExcludeDuplicate" checked onchange="renderCampaignRecipients(true)"> <span>Vynechat klienty, kteří už dostali kampaň se stejným předmětem</span></label>
           <div class="campaign-summary" id="campaignRecipientSummary">Vyberte cílovou skupinu.</div>
-          <div class="actions" style="margin-top:10px"><button class="btn" onclick="campaignSelectAll(true)">Vybrat vše</button><button class="btn" onclick="campaignSelectAll(false)">Zrušit výběr</button><button class="btn primary" onclick="confirmCampaignEmail()">Potvrdit a otevřít e-mail</button></div>
+          <div class="actions" style="margin-top:10px"><button class="btn" onclick="campaignSelectAll(true)">Vybrat vše</button><button class="btn" onclick="campaignSelectAll(false)">Zrušit výběr</button><button id="campaignConnect" hidden class="btn" onclick="CrmForms.connectInbox()">Připojit schránku odpovědí</button><button id="campaignPreview" hidden class="btn" onclick="DpsCampaign.preview()">Náhled e-mailu</button><button id="campaignPrepare" class="btn primary" onclick="confirmCampaignEmail()">Potvrdit a otevřít e-mail</button></div>
         </div>
         <div class="card span-7">
           <div class="toolbar"><div><div class="eyebrow">Příjemci</div><h2>Kontrola seznamu</h2></div><span class="badge blue" id="campaignSelectedCount">0 vybráno</span></div>
@@ -169,7 +169,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
         </div>
         <div class="card span-12">
           <div class="eyebrow">Evidence</div><h2>Historie kampaní</h2>
-          <div id="campaignHistory" class="campaign-history"></div>
+          <div id="campaignSignals" aria-live="polite"></div><div id="campaignHistory" class="campaign-history"></div>
         </div>
       </div>
     </section>
@@ -809,7 +809,8 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/forms/investment-schema.js?v=2026.11.23-2"></script>
 <script src="assets/forms/investment-contract.js?v=2026.11.23-2"></script>
 <script src="assets/js/client-report-complete.js?v=2026.12.03-1"></script>
-<script src="assets/js/client-forms.js?v=2026.12.03-timeline"></script>
+<script src="assets/js/dps-campaign.js?v=1"></script>
+<script src="assets/js/client-forms.js?v=2026.12.04-dps1"></script>
 <script src="assets/js/insurance-termination-rules.js?v=2026.11.23-2"></script>
 <script src="assets/js/insurance-terminations.js?v=2026.11.23-2"></script>
 <script src="assets/js/client-library.js?v=2026.12.03-timeline"></script>
@@ -817,6 +818,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/calendar-sync.js?v=2026.11.23-2"></script>
 <script src="assets/js/practice-automation.js?v=2026.11.23-2"></script>
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
-<script src="assets/js/crm.js?v=2026.12.03-timeline"></script>
+<script src="assets/js/crm.js?v=2026.12.04-dps1"></script>
 </body>
 </html>

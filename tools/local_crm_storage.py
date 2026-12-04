@@ -228,7 +228,7 @@ def json_response(handler, status, payload):
 
 
 FORM_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
-FORM_TYPES = {"life","family","claims","loans","consumer","investments","car","property","pets","liability","travel"}
+FORM_TYPES = {"dps-visit","dps-call","life","family","claims","loans","consumer","investments","car","property","pets","liability","travel"}
 
 
 def form_api(handler, ticket=None):
