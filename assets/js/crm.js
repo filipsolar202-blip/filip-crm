@@ -894,6 +894,11 @@ function findClient(id) {
 function clientContracts(id) {
   return sortContracts(state.contracts.filter(s => String(s.clientId) === String(id)));
 }
+// Portfolio purchases have their own pending and settled views. Keep the source
+// contracts available to settlement, commissions, and the client timeline.
+function clientServiceContracts(id) {
+  return clientContracts(id).filter(s => !['investice', 'fki'].includes(areaForContract(s)));
+}
 function clientDeals(id) {
   return visibleDeals().filter(d => String(d.clientId) === String(id));
 }
@@ -4364,7 +4369,7 @@ function saveClientReferral() {
 }
 function clientReportSections(c) {
   const id = c.id,
-    contracts = clientContracts(id),
+    contracts = clientServiceContracts(id),
     opps = clientOpenOpportunities(id),
     deals = clientDeals(id),
     inv = clientDisplayInvestmentItems(id),
@@ -4453,7 +4458,7 @@ function renderClientDetailContent() {
     return;
   }
 
-  const contracts = clientContracts(c.id),
+  const contracts = clientServiceContracts(c.id),
     deals = clientDeals(c.id),
     acts = clientActivities(c.id),
     opps = clientOpenOpportunities(c.id),
@@ -4480,7 +4485,7 @@ function renderClientDetailContent() {
   };
   const more = {family:'Rodina',recommendations:'Doporučení',notes:'Poznámky',deals:'Obchody'}, moreActive = Object.keys(more).includes(clientSection);
   el.querySelector('.subnav').innerHTML = Object.entries(labels).map(([k, l]) => `<button class="subtab ${clientSection === k ? 'active' : ''}" onclick="clientSection='${k}';renderClientDetail()">${l}</button>`).join('') + `<details class="client-more-menu"><summary class="subtab ${moreActive ? 'active' : ''}">Více ▾</summary><div class="client-more-panel">${Object.entries(more).map(([k,l])=>`<button onclick="clientSection='${k}';this.closest('details').open=false;renderClientDetail()">${l}</button>`).join('')}<button onclick="openClientReportModal(${c.id})">Report pro klienta</button></div></details>`;
-  el.insertAdjacentHTML('beforeend', clientSection === 'documents' ? CrmLibrary.view(c) : clientSection === 'emails' ? CrmLibrary.view(c,'email') : clientSection === 'overview' ? clientOverview(c, contracts, deals, acts, year) : clientSection === 'pendingInvestments' ? investmentPendingPanel(c.id) : clientSection === 'loans' ? CrmLoans.view(c) : clientSection === 'forms' ? CrmForms.view(c) : clientSection === 'life' ? CrmLife.view(c) : clientSection === 'wealth' ? clientWealthHtml(c) : clientSection === 'family' ? clientFamilyHtml(c) : clientSection === 'portfolio' ? clientPortfolio(c, contracts, deals) : clientSection === 'opportunities' ? opportunitiesMini(opps) + closedCasesHtml(state.opportunities.filter(o=>String(o.clientId)===String(c.id)&&!isOpenOpportunity(o))) : clientSection === 'insuranceClaims' ? clientInsuranceClaimsHtml(c.id) : clientSection === 'contracts' ? contractsMini(contracts) : clientSection === 'deals' ? dealsMini(deals, year) : clientSection === 'recommendations' ? recommendationsMini(c) : clientSection === 'notes' ? notesMini(notes) : historyMini(c, acts, contracts, deals));
+  el.insertAdjacentHTML('beforeend', clientSection === 'documents' ? CrmLibrary.view(c) : clientSection === 'emails' ? CrmLibrary.view(c,'email') : clientSection === 'overview' ? clientOverview(c, contracts, deals, acts, year) : clientSection === 'pendingInvestments' ? investmentPendingPanel(c.id) : clientSection === 'loans' ? CrmLoans.view(c) : clientSection === 'forms' ? CrmForms.view(c) : clientSection === 'life' ? CrmLife.view(c) : clientSection === 'wealth' ? clientWealthHtml(c) : clientSection === 'family' ? clientFamilyHtml(c) : clientSection === 'portfolio' ? clientPortfolio(c, contracts, deals) : clientSection === 'opportunities' ? opportunitiesMini(opps) + closedCasesHtml(state.opportunities.filter(o=>String(o.clientId)===String(c.id)&&!isOpenOpportunity(o))) : clientSection === 'insuranceClaims' ? clientInsuranceClaimsHtml(c.id) : clientSection === 'contracts' ? contractsMini(contracts) : clientSection === 'deals' ? dealsMini(deals, year) : clientSection === 'recommendations' ? recommendationsMini(c) : clientSection === 'notes' ? notesMini(notes) : historyMini(c, acts, clientContracts(c.id), deals));
   if (clientSection === 'loans') CrmLoans.mount(c);
   if (clientSection === 'life') CrmLife.mount(c);
   if (clientSection === 'wealth') CrmFamily.mount(c);
