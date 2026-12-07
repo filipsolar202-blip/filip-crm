@@ -18,16 +18,29 @@ function investmentPendingPanel(clientId=null,area='',compact=false) {
   const company = globalPanel ? pendingCompanyByArea[area] : clientId!=null && area ? clientProviderSelection(area,clientId) : '';
   const rows = allRows.filter(row=>!company || (globalPanel ? pendingCompanyName(row) : row.company || 'Bez společnosti')===company);
   const total = rows.reduce((sum,row)=>sum+(+row.amount||0),0);
-  let filter = '';
+  let filter = '', summary = '';
   if (globalPanel) {
-    const companies = new Set(allRows.map(pendingCompanyName));
+    const totals = new Map();
+    for (const row of allRows) {
+      const name = pendingCompanyName(row);
+      const group = totals.get(name) || {name, count:0, amount:0};
+      group.count++;
+      group.amount += Number(row.amount) || 0;
+      totals.set(name,group);
+    }
+    const companies = new Set(totals.keys());
     if (company) companies.add(company);
     const options = [...companies].sort((a,b)=>a.localeCompare(b,'cs')).map(name=>
       `<option value="${esc(name)}" ${name===company?'selected':''}>${esc(name)}</option>`).join('');
+    if (totals.size) {
+      const groups = [...totals.values()].sort((a,b)=>b.amount-a.amount || a.name.localeCompare(b.name,'cs'));
+      summary = `<div class="table-wrap"><table class="compact-table" aria-label="Čekající nákupy podle společnosti"><thead><tr><th>Investiční společnost</th><th class="num">Počet nákupů</th><th class="money">Čeká na připsání</th></tr></thead><tbody>${groups.map(g=>
+        `<tr><td><button type="button" class="case-title" value="${esc(g.name)}" onclick="setPendingCompany('${area}',this.value)">${esc(g.name)}</button></td><td class="num">${num(g.count)}</td><td class="money">${money(g.amount)}</td></tr>`).join('')}</tbody></table></div>`;
+    }
     filter = `<label class="field">Investiční společnost<select onchange="setPendingCompany('${area}',this.value)"><option value="">Všechny společnosti</option>${options}</select></label>`;
   }
   if(compact&&!rows.length)return '';
-  return `<section class="mini-card settlement-panel" data-settlement-area="${esc(area)}"><div class="toolbar"><div><div class="eyebrow">Nakoupeno</div><h3>Čeká na připsání</h3><p class="note">Sjednané prostředky čekají na potvrzení nákupu${area==='investice'?'':' / emise'}. Nejsou součástí AUM ani výnosu; samotný podpis nepotvrzuje odeslání peněz.</p></div>${filter}<div class="metric"><small>Čekající částka</small><b data-pending-total="${total}">${money(total)}</b></div></div><div class="table-wrap"><table class="compact-table"><thead><tr>${clientId==null?'<th>Klient</th>':''}<th>Fond / společnost</th><th>Sjednáno</th><th>Datum obchodu</th><th>Nákup / emise</th><th>Stav</th><th>Akce</th></tr></thead><tbody>${rows.map(r=>`<tr data-pending-id="${esc(r.id)}">${clientId==null?`<td><button class="case-title" onclick="openClientWorkspace(${Number(r.clientId)},'pendingInvestments')">${esc(clientName(findClient(r.clientId)))}</button></td>`:''}<td><b>${esc(r.product)}</b><br><span class="note">${esc([r.company,r.isin].filter(Boolean).join(' · '))}</span></td><td class="money">${money(r.amount)}</td><td>${esc(r.tradeDate?liquidity_fmtDate(r.tradeDate):'Neuvedeno')}</td><td>Nákup: ${esc(r.purchaseDate?liquidity_fmtDate(r.purchaseDate):'Neznámé')}${r.area==='fki'?`<br>Emise: ${esc(r.emissionDate?liquidity_fmtDate(r.emissionDate):'Neznámé')}`:''}</td><td><span class="badge orange">${esc(r.reason||'Čeká na připsání')}</span></td><td><div class="actions"><button class="btn slim primary" onclick="${settlementAction('openPendingInvestment',r.kind,r.id)}">Doplnit údaje</button><button class="btn slim red" onclick="${settlementAction('deletePendingInvestment',r.kind,r.id)}">Smazat</button></div></td></tr>`).join('')||`<tr><td colspan="${clientId==null?7:6}" class="note">Žádné investice nečekají na doplnění nákupu nebo emise.</td></tr>`}</tbody></table></div></section>`;
+  return `<section class="mini-card settlement-panel" data-settlement-area="${esc(area)}"><div class="toolbar"><div><div class="eyebrow">Nakoupeno</div><h3>Čeká na připsání</h3><p class="note">Sjednané prostředky čekají na potvrzení nákupu${area==='investice'?'':' / emise'}. Nejsou součástí AUM ani výnosu; samotný podpis nepotvrzuje odeslání peněz.</p></div>${filter}<div class="metric"><small>Čekající částka</small><b data-pending-total="${total}">${money(total)}</b></div></div>${summary}<div class="table-wrap"><table class="compact-table"><thead><tr>${clientId==null?'<th>Klient</th>':''}<th>Fond / společnost</th><th>Sjednáno</th><th>Datum obchodu</th><th>Nákup / emise</th><th>Stav</th><th>Akce</th></tr></thead><tbody>${rows.map(r=>`<tr data-pending-id="${esc(r.id)}">${clientId==null?`<td><button class="case-title" onclick="openClientWorkspace(${Number(r.clientId)},'pendingInvestments')">${esc(clientName(findClient(r.clientId)))}</button></td>`:''}<td><b>${esc(r.product)}</b><br><span class="note">${esc([r.company,r.isin].filter(Boolean).join(' · '))}</span></td><td class="money">${money(r.amount)}</td><td>${esc(r.tradeDate?liquidity_fmtDate(r.tradeDate):'Neuvedeno')}</td><td>Nákup: ${esc(r.purchaseDate?liquidity_fmtDate(r.purchaseDate):'Neznámé')}${r.area==='fki'?`<br>Emise: ${esc(r.emissionDate?liquidity_fmtDate(r.emissionDate):'Neznámé')}`:''}</td><td><span class="badge orange">${esc(r.reason||'Čeká na připsání')}</span></td><td><div class="actions"><button class="btn slim primary" onclick="${settlementAction('openPendingInvestment',r.kind,r.id)}">Doplnit údaje</button><button class="btn slim red" onclick="${settlementAction('deletePendingInvestment',r.kind,r.id)}">Smazat</button></div></td></tr>`).join('')||`<tr><td colspan="${clientId==null?7:6}" class="note">Žádné investice nečekají na doplnění nákupu nebo emise.</td></tr>`}</tbody></table></div></section>`;
 }
 function investmentSettlementAumHeader(area,active) {
   const waiting=investmentPendingRows(null,area).reduce((sum,r)=>sum+(+r.amount||0),0),tab=investmentSettlementTabs[area]||'active';
