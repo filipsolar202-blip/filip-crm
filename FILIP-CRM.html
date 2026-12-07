@@ -394,6 +394,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
           <div class="form-grid" onchange="InvestmentDepositReport.render()">
             <label class="field">Od<input id="depositFrom" type="date"></label>
             <label class="field">Do<input id="depositTo" type="date"></label>
+            <label class="field">Oblast<select id="depositArea"><option value="">Všechny oblasti</option><option value="investice">Investice</option><option value="penze">Penze</option><option value="fki">FKI</option></select></label>
             <label class="field">Investiční společnost<select id="depositCompany"></select></label>
             <label class="field">Stav<select id="depositStatus"><option value="">Všechny pohyby</option><option value="pending">Čeká na připsání</option><option value="confirmed">Potvrzené pohyby</option></select></label>
             <label class="field">Seskupit podle<select id="depositGroup"><option value="company">Investiční společnosti</option><option value="client">Klienta</option></select></label>
@@ -802,7 +803,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/work-measurement.js?v=2026.11.23-2"></script>
 <script src="assets/js/provider-import.js?v=2026.11.23-2"></script>
 <script src="assets/js/provider-import-ui.js?v=2026.11.23-2"></script>
-<script src="assets/js/investment-deposit-report.js?v=2026.12.07-3"></script>
+<script src="assets/js/investment-deposit-report.js?v=2026.12.07-4"></script>
 <script src="assets/js/investment-settlement-ui.js?v=2026.12.07-2"></script>
 <script src="assets/js/ideas.js?v=2026.11.23-3"></script>
 <script src="assets/js/task-center.js?v=2026.11.23-2"></script>

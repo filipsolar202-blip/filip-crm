@@ -6,6 +6,16 @@ window.InvestmentDepositReport = (() => {
     const pending = new Map(investmentPendingRows().map(r=>[r.source,r]));
     const dealsById = new Map(state.deals.map(d=>[String(d.id),d]));
     const contractsById = new Map(state.contracts.map(c=>[String(c.id),c]));
+    function reportArea(source, fallback) {
+      const cid = source.sourceContractId || source._crmContractId || source.contractId ||
+        (source._crmSourceType==='contract' && source._crmSourceId);
+      const did = source.sourceDealId || source._crmDealId || (source._crmSourceType==='deal' && source._crmSourceId);
+      const deal = dealsById.get(String(did));
+      const contract = contractsById.get(String(cid || deal?.contractId || deal?.fromContractId));
+      if (contract && areaForContract(contract)==='penze' || deal && areaForDeal(deal)==='penze' ||
+          isPensionReportItem(source) || isPensionReportItem({product:[source['Typ produktu'],source.Fond,source.fundType].join(' ')})) return 'penze';
+      return fallback;
+    }
     function addPending(source) {
       const row = pending.get(source);
       if (!row) return;
@@ -15,7 +25,7 @@ window.InvestmentDepositReport = (() => {
         || (deal && String(deal.clientId)===String(row.clientId) && investmentSettlementDate(deal.date))
         || (contract && String(contract.clientId)===String(row.clientId) && investmentSettlementDate(contract.dealDate));
       const date = tradeDate || row.purchaseDate || '';
-      add(row.clientId,date,row.company,row.product,row.amount,row.area,source['Měna'] || source.currency,false,row.reason || 'Čeká na připsání');
+      add(row.clientId,date,row.company,row.product,row.amount,reportArea(source,row.area),source['Měna'] || source.currency,false,row.reason || 'Čeká na připsání');
     }
     const available = row => !row.deletedAt && !row.portfolioReplacedBy && !row._investmentExcluded && !row._fkiExcluded;
     const link = (clientId,kind,id) => JSON.stringify([String(clientId),kind,String(id)]);
@@ -29,8 +39,7 @@ window.InvestmentDepositReport = (() => {
         amount,area,withdrawal,pendingReason,currency:String(currency || 'CZK').trim().toUpperCase()});
     }
     for (const r of portfolioReadOwnedRecords(null).filter(available)) {
-      const id = portfolioRecordClientId(r), area = investmentRecordArea(r);
-      if (isPensionReportItem({product:invProductType(r)})) continue;
+      const id = portfolioRecordClientId(r), area = reportArea(r,isPensionReportItem({product:invProductType(r)}) ? 'penze' : investmentRecordArea(r));
       if (invIsWithdrawal(r)) {
         const confirmedCash = invProviderNumber(r,'redemptionValue');
         // On an Avant statement the issue date on the redemption row is the trade date.
@@ -53,7 +62,7 @@ window.InvestmentDepositReport = (() => {
     const snapshots = new Map(), redemptions = new Map();
     for (const s of state.investmentSnapshots.filter(available)) {
       const redemptionDate = investmentSettlementDate(s.redemptionDate);
-      if (redemptionDate && redemptionDate<=today() && s.scope!=='provider-total' && !isPensionReportItem(s)) {
+      if (redemptionDate && redemptionDate<=today() && s.scope!=='provider-total') {
         const key = JSON.stringify([investmentSnapshotKeyForSnapshot(s),redemptionDate]);
         const old = redemptions.get(key);
         if (!old || String(s.date || '')>=String(old.date || '')) redemptions.set(key,s);
@@ -66,22 +75,31 @@ window.InvestmentDepositReport = (() => {
       if (!previous || String(s.date || '')>=String(previous.date || '')) snapshots.set(key,s);
     }
     for (const s of redemptions.values()) {
-      add(s.clientId,investmentSettlementDate(s.redemptionDate),s.company,s.product,Number(s.redemptionAmount),'investice',s.currency,true);
+      add(s.clientId,investmentSettlementDate(s.redemptionDate),s.company,s.product,Number(s.redemptionAmount),reportArea(s,'investice'),s.currency,true);
     }
     const recordLinks = new Set(represented);
     for (const s of snapshots.values()) {
       const links = [['deal',s.sourceDealId],['contract',s.sourceContractId],['scenario',s.sourceScenarioLinkKey]];
       const counted = links.some(([kind,id])=>id && recordLinks.has(link(s.clientId,kind,id)));
       links.forEach(([kind,id])=>remember(s.clientId,kind,id));
-      if (counted || isPensionReportItem(s)) continue;
-      if (investmentSnapshotIsPending(s)) {addPending(s);continue;}
-      add(s.clientId,investmentSettlementInfo(s).purchaseDate,s.company,s.product,Number(s.investedBeforeRedemption ?? s.invested),'investice',s.currency);
+      if (counted) continue;
+      const area = reportArea(s,'investice'), info = investmentSettlementInfo(s,area);
+      const amount = Number(s.investedBeforeRedemption ?? s.invested);
+      if (area==='penze' && info.pending) {
+        add(s.clientId,investmentSettlementDate(s.tradeDate) || info.purchaseDate,s.company,s.product,amount,area,s.currency,false,info.reason);
+      } else if (info.pending) {
+        addPending(s);
+      } else {
+        add(s.clientId,info.purchaseDate,s.company,s.product,amount,area,s.currency);
+      }
     }
     for (const kind of ['deal','contract']) {
       const sources = kind==='deal' ? state.deals : state.contracts;
       for (const r of sources.filter(available)) {
-        const area = kind==='deal' ? areaForDeal(r) : areaForContract(r);
-        if (!['fki','investice'].includes(area) || isPensionReportItem(r)) continue;
+        const area = reportArea(r,kind==='deal' ? areaForDeal(r) : areaForContract(r));
+        if (!['fki','investice','penze'].includes(area)) continue;
+        // A pension subscription may only specify a recurring contribution or an account balance.
+        if (area==='penze' && !(r.purchaseDate || r.paymentDate)) continue;
         const counted = represented.has(link(r.clientId,kind,r.id)) ||
           (r.scenarioLinkKey && represented.has(link(r.clientId,'scenario',r.scenarioLinkKey))) ||
           (kind==='contract' && r.fromDealId && represented.has(link(r.clientId,'deal',r.fromDealId)));
@@ -124,7 +142,8 @@ window.InvestmentDepositReport = (() => {
       out.dataset.initialized='1';
     }
     const from = val('depositFrom'), to = val('depositTo'), provider = byId('depositCompany'), selected = provider.value;
-    const all = withPortfolioReadContext(transactions);
+    const area = val('depositArea');
+    const all = withPortfolioReadContext(transactions).filter(r=>!area || r.area===area);
     const companies = [...new Set(all.map(r=>r.company))].sort((a,b)=>a.localeCompare(b,'cs'));
     provider.innerHTML = '<option value="">Všechny společnosti</option>'+companies.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
     if (companies.includes(selected)) provider.value=selected;
