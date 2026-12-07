@@ -1437,10 +1437,17 @@ function portfolioReadOwnedRecords(clientId) {
   });
   return index.get(String(clientId)) || [];
 }
+function matchesImportedAtrisContract(snapshot, contract) {
+  // Early statements kept the contract number in their note, before sourceContractId existed.
+  if (!['Atris', 'Atris ČOJ screenshot'].includes(snapshot.source) || snapshot.scope === 'purchase' ||
+      !contract.number || !snapshot.isin || norm(snapshot.isin) !== norm(contract.fundIsin || contract.isin)) return false;
+  const number = /^Smlouva ([^,]+),/.exec(snapshot.note || '')?.[1];
+  return number?.trim() === String(contract.number).trim();
+}
 function investmentSourceHasSnapshot(source, kind) {
   const sameClient = snapshot => String(snapshot.clientId) === String(source.clientId),
     matchesDeal = (snapshot,id) => snapshot.sourceDealId != null && String(snapshot.sourceDealId) === String(id);
-  return portfolioReadClientRows('investmentSnapshots',source.clientId).some(snapshot => sameClient(snapshot) && (
+  return portfolioReadClientRows('investmentSnapshots',source.clientId).some(snapshot => !snapshot.portfolioReplacedBy && sameClient(snapshot) && (
     kind === 'deal' && matchesDeal(snapshot,source.id) ||
     kind === 'contract' && (snapshot.sourceContractId != null && String(snapshot.sourceContractId) === String(source.id) ||
       source.fromDealId != null && matchesDeal(snapshot,source.fromDealId) ||
@@ -1674,18 +1681,27 @@ function investmentPendingRowsRead(clientId = null, area = '') {
       amount:Math.abs(invDeposit(record)),tradeDate:record.tradeDate || '',...info,fundKey:invPositionKey(record),recordKey});
   });
   const latest = latestInvestmentSnapshots(clientId,true);
+  const statementTotals = latest.filter(s => s.scope === 'provider-total' && !investmentSnapshotIsPending(s));
   portfolioReadClientRows('investmentSnapshots',clientId).filter(s => !s.portfolioReplacedBy).forEach(snapshot => remember(snapshot.clientId,snapshot.sourceDealId,snapshot.sourceContractId));
-  latest.filter(s => clientMatches(s.clientId) && !isPensionReportItem(s) && investmentSnapshotIsPending(s)).forEach(snapshot => {
+  latest.filter(s => clientMatches(s.clientId) && !isPensionReportItem(s) && investmentSnapshotIsPending(s) &&
+    !(s.scope !== 'purchase' && !s.purchaseId && !s.sourceScenarioLinkKey && !s.sourceDealId && !s.sourceContractId &&
+      !Object.hasOwn(s,'purchaseDate') && investmentSettlementDate(s.date) &&
+      statementTotals.some(total => investmentSnapshotCoversFund(total,s) && total.date >= s.date))).forEach(snapshot => {
     if (area && area !== 'investice') return;
     rows.push({id:snapshot.id,kind:'snapshot',source:snapshot,clientId:snapshot.clientId,area:'investice',company:snapshot.company,product:snapshot.product,isin:snapshot.isin || '',
       amount:+(snapshot.investedBeforeRedemption ?? snapshot.invested) || 0,tradeDate:snapshot.tradeDate || '',...investmentSettlementInfo(snapshot),fundKey:investmentFundKey(snapshot)});
   });
+  const hiddenBalanceCovered = deal => deal.hidden && !deal.purchaseDate && !deal.scenarioLinkKey && !deal.investmentSchedule &&
+    investmentSettlementDate(deal.date) && statementTotals.some(s => String(s.clientId) === String(deal.clientId) &&
+      investmentProviderIdentity(s) === investmentProviderIdentity(deal) && s.date >= deal.date);
   for (const kind of ['deal','contract']) portfolioReadClientRows(kind === 'deal' ? 'deals' : 'contracts',clientId).forEach(entity => {
     const entityArea = kind === 'deal' ? areaForDeal(entity) : areaForContract(entity), represented = kind === 'deal' ? representedDeals : representedContracts;
     if (!clientMatches(entity.clientId) || !findClient(entity.clientId) || !['fki','investice'].includes(entityArea) || area && entityArea !== area ||
+      entityArea === 'investice' && (kind === 'deal' && hiddenBalanceCovered(entity) || investmentSourceHasSnapshot(entity,kind) ||
+        kind === 'contract' && latest.some(s => String(s.clientId) === String(entity.clientId) && matchesImportedAtrisContract(s,entity))) ||
       entity.portfolioReplacedBy || entity.portfolioPending || entity._fkiExcluded || entity._investmentExcluded || represented.has(String(entity.clientId)+'|'+entity.id) || !investmentEntityIsPending(entity,entityArea)) return;
     // A linked contract and deal describe the same unsettled purchase.
-    if (kind === 'contract' && portfolioReadClientRows('deals',entity.clientId).some(d => String(d.id) === String(entity.fromDealId || '') || String(d.contractId || d.fromContractId || '') === String(entity.id))) return;
+    if (kind === 'contract' && portfolioReadClientRows('deals',entity.clientId).some(d => !hiddenBalanceCovered(d) && (String(d.id) === String(entity.fromDealId || '') || String(d.contractId || d.fromContractId || '') === String(entity.id)))) return;
     rows.push({id:entity.id,kind,source:entity,clientId:entity.clientId,area:entityArea,company:entity.company,product:entity.product || entity.type,isin:entity.fundIsin || entity.isin || '',
       amount:kind === 'deal' ? dealVolume(entity) : parseMoney(entity.amount),tradeDate:entity.date || entity.dealDate || '',...investmentSettlementInfo(entity,entityArea,'entity'),
       fundKey:entityArea === 'fki' ? invPositionKey({Fond:entity.product,company:entity.company,ISIN:entity.fundIsin || entity.isin}) : investmentFundKey({...entity,isin:entity.fundIsin || entity.isin})});
