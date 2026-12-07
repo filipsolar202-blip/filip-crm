@@ -389,13 +389,13 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
         <div class="card kpi span-3"><div class="label">AUM FKI</div><div class="value purple" id="reportFkiAum">0 Kč</div><div class="note">čerpáno z FKI evidence</div></div>
         <div class="card kpi span-3"><div class="label">Investice měsíčně 90 %</div><div class="value orange" id="reportTrailEstimate">0 Kč</div><div class="note">10 % zůstává na roční doplatek</div></div>
         <section class="card span-12">
-          <h2>Vklady za období</h2>
-          <p class="note">Potvrzené nákupy investic a FKI podle data nákupu. Odkupy, čekající nákupy a souhrnné zůstatky z výpisů jsou mimo tento součet.</p>
+          <h2>Vklady a odkupy za období</h2>
+          <p class="note">Vklady se řídí datem nákupu, odkupy datem realizace. Čistý vklad je rozdíl mezi vloženou a vybranou částkou.</p>
           <div class="form-grid" onchange="InvestmentDepositReport.render()">
             <label class="field">Od<input id="depositFrom" type="date"></label>
             <label class="field">Do<input id="depositTo" type="date"></label>
             <label class="field">Investiční společnost<select id="depositCompany"></select></label>
-            <label class="field">Seskupit podle<select id="depositGroup"><option value="client">Klienta</option><option value="company">Investiční společnosti</option></select></label>
+            <label class="field">Seskupit podle<select id="depositGroup"><option value="company">Investiční společnosti</option><option value="client">Klienta</option></select></label>
           </div>
           <div id="depositReportResult"></div>
         </section>
@@ -801,7 +801,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/work-measurement.js?v=2026.11.23-2"></script>
 <script src="assets/js/provider-import.js?v=2026.11.23-2"></script>
 <script src="assets/js/provider-import-ui.js?v=2026.11.23-2"></script>
-<script src="assets/js/investment-deposit-report.js?v=2026.12.07-1"></script>
+<script src="assets/js/investment-deposit-report.js?v=2026.12.07-2"></script>
 <script src="assets/js/investment-settlement-ui.js?v=2026.12.07-2"></script>
 <script src="assets/js/ideas.js?v=2026.11.23-3"></script>
 <script src="assets/js/task-center.js?v=2026.11.23-2"></script>
