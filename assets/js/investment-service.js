@@ -98,12 +98,21 @@ window.InvestmentService = (() => {
     return result;
   }
 
+  const serviceOrder = {fki:0, pension:1, investice:2, life:3};
+  function compareServices(a,b) {
+    return (serviceOrder[a?.area] ?? 4) - (serviceOrder[b?.area] ?? 4)
+      || (a?.next || '').localeCompare(b?.next || '');
+  }
+  function serviceLabel(s) {
+    return s.area === 'fki' ? 'Servis FKI' : topics[s.topic].label;
+  }
+
   function directoryDue(day) {
     return withPortfolioReadContext(() => {
       const due = new Map();
       for (const c of state.clients) {
         if (c.deletedAt) continue;
-        const rows = schedules(c,day).filter(s=>s.next && s.next<=day).sort((a,b)=>a.next.localeCompare(b.next));
+        const rows = schedules(c,day).filter(s=>s.next && s.next<=day).sort(compareServices);
         if (rows.length) due.set(String(c.id),rows);
       }
       return due;
@@ -112,7 +121,7 @@ window.InvestmentService = (() => {
 
   const label = date => date ? liquidity_fmtDate(date) : 'Neuvedeno';
   function card(c, onlyTopic) {
-    return withPortfolioReadContext(()=>schedules(c)).filter(s=>!onlyTopic || s.topic===onlyTopic).map(s=>`<div class="mini-card toolbar"><div><b>${topics[s.topic].label}</b><div>Poslední schůzka · ${s.last ? label(s.last) : 'Zatím neevidována'} &nbsp; Další servis · <b>${s.next ? label(s.next) : 'Doplnit termín'}</b></div></div><button class="btn slim" onclick="InvestmentService.open(${Number(c.id)},'${s.topic}')">Upravit servis</button></div>`).join('');
+    return withPortfolioReadContext(()=>schedules(c).sort(compareServices)).filter(s=>!onlyTopic || s.topic===onlyTopic).map(s=>`<div class="mini-card toolbar"><div><b>${serviceLabel(s)}</b><div>Poslední schůzka · ${s.last ? label(s.last) : 'Zatím neevidována'} &nbsp; Další servis · <b>${s.next ? label(s.next) : 'Doplnit termín'}</b></div></div><button class="btn slim" onclick="InvestmentService.open(${Number(c.id)},'${s.topic}')">Upravit servis</button></div>`).join('');
   }
 
   function dashboard() {
@@ -122,7 +131,7 @@ window.InvestmentService = (() => {
     const clients = withPortfolioReadContext(() => state.clients.filter(c=>!c.deletedAt)
       .map(c=>({c,s:schedule(c,day)})).filter(x=>x.s));
     const due = clients.filter(x=>x.s.next && x.s.next<=day)
-      .sort((a,b)=>a.s.next.localeCompare(b.s.next)||clientName(a.c).localeCompare(clientName(b.c),'cs'));
+      .sort((a,b)=>compareServices(a.s,b.s)||clientName(a.c).localeCompare(clientName(b.c),'cs'));
     const missing = clients.filter(x=>!x.s.next).sort((a,b)=>clientName(a.c).localeCompare(clientName(b.c),'cs'));
     function group(key,title,rows) {
       if (!rows.length) return '';
@@ -137,7 +146,7 @@ window.InvestmentService = (() => {
     const c = findClient(id), s = c && withPortfolioReadContext(()=>schedules(c).find(row=>row.topic===topic));
     if (!s) return;
     const {years,field} = topics[topic];
-    crmExtraModal('investmentServiceModal',topics[topic].label+' · '+clientName(c),
+    crmExtraModal('investmentServiceModal',serviceLabel(s)+' · '+clientName(c),
       `<p>${s.purchase ? (topic==='life'?'Sjednání pojištění':topic==='pension'?'Začátek penzijního produktu':'První nákup '+(s.area==='fki'?'FKI':'investice'))+' · '+label(s.purchase) : 'Výchozí datum chybí. Termín můžeš zadat ručně.'}</p>
       <form><div class="form-grid"><label class="field">Poslední proběhlá schůzka<input type="date" name="last" max="${CrmWorkflow.day()}" value="${s.last}"></label>
       <label class="field">Další servis<input type="date" name="next" value="${s.next}"></label></div>
@@ -166,5 +175,5 @@ window.InvestmentService = (() => {
         target[field] = structuredClone(incoming);
     }
   }
-  return {schedule,directoryDue,topics,card,dashboard,open,merge};
+  return {schedule,directoryDue,topics,compareServices,serviceLabel,card,dashboard,open,merge};
 })();
