@@ -8,7 +8,7 @@
 <script src="assets/vendor/xlsx.full.min.js"></script>
 
 <link rel="stylesheet" href="assets/css/life-crm.css?v=2026.11.23-2">
-<link rel="stylesheet" href="assets/css/crm.css?v=2026.12.03-4">
+<link rel="stylesheet" href="assets/css/crm.css?v=2026.12.07-servis2">
 <link rel="stylesheet" href="assets/css/insurance-claims.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/workflow-automation.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/work-measurement.css?v=2026.11.23-2">
@@ -99,11 +99,11 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
         <div class="client-directory-filters">
           <input class="search" id="clientSearch" placeholder="Hledat klienta, telefon, e-mail..." oninput="renderClients()">
           <select id="clientManagementFilter" aria-label="Správce klienta" onchange="renderClients()"></select>
-          <select id="clientContactFilter" aria-label="Kontakt s klientem" onchange="renderClients()"><option value="">Všechny kontakty</option><option value="never">Nikdy nekontaktováni</option><option value="stale">Bez kontaktu přes 180 dní</option><option value="recent">Kontakt v posledních 30 dnech</option></select>
+          <select id="clientContactFilter" aria-label="Kontakt s klientem" onchange="if(this.value==='service') byId('clientSort').value='service';renderClients()"><option value="">Všechny kontakty</option><option value="service">Servis</option><option value="never">Nikdy nekontaktováni</option><option value="stale">Bez kontaktu přes 180 dní</option><option value="recent">Kontakt v posledních 30 dnech</option></select>
           <select id="clientProductFilter" aria-label="Počet produktů" onchange="renderClients()"><option value="">Všechny produkty</option><option value="one">Pouze jeden produkt</option><option value="open">Má otevřený případ</option></select>
           <select id="clientScopeFilter" aria-label="Rozsah spolupráce" onchange="renderClients()"><option value="">Všechny rozsahy spolupráce</option><option value="unset">Rozsah neuveden</option><option>Jednotlivý produkt</option><option>Více oblastí</option><option>Komplexní správa financí</option></select>
           <select id="clientAreaFilter" aria-label="Evidovaná produktová oblast" onchange="renderClients()"><option value="">Všechny produktové oblasti</option><option value="pojisteni">Pojištění</option><option value="uvery">Úvěry / hypotéky</option><option value="investice">Investice</option><option value="fki">FKI</option><option value="penze">Penze</option><option value="ostatni">Ostatní</option></select>
-          <select id="clientSort" aria-label="Řazení klientů" onchange="renderClients()"><option value="name">Podle jména</option><option value="contact">Nejdéle bez kontaktu</option><option value="created">Nejnověji založení</option><option value="products">Nejvíce produktů</option></select>
+          <select id="clientSort" aria-label="Řazení klientů" onchange="renderClients()"><option value="name">Podle jména</option><option value="service">Podle termínu servisu</option><option value="contact">Nejdéle bez kontaktu</option><option value="created">Nejnověji založení</option><option value="products">Nejvíce produktů</option></select>
         </div>
         <div class="client-directory-table-wrap"><table class="client-directory-table"><thead><tr><th>Klient</th><th>Správce</th><th>Rozsah spolupráce</th><th>Produkty</th><th>Otevřené případy</th><th>Poslední kontakt</th><th>Vytvořeno</th><th></th></tr></thead><tbody id="clientList"></tbody></table></div>
       </div>
@@ -782,7 +782,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 
 <div class="modal" id="recurringCommissionModal"><div class="modal-box"><div class="toolbar"><h2>Následná provize</h2><button class="btn" onclick="closeModal('recurringCommissionModal')">Zavřít</button></div><div class="form-grid"><div class="field"><label>Datum výplaty</label><input id="rcDate" type="date"></div><div class="field"><label>Společnost</label><input id="rcCompany"></div><div class="field"><label>Provize v Kč</label><input id="rcAmount" type="number" step="any"></div><div class="field"><label>Výplata</label><select id="rcPaid"><option value="yes">Vyplaceno</option><option value="no">Čeká na výplatu</option></select></div><div class="field full"><label>Popis / období</label><input id="rcNote"></div></div><div class="actions"><button class="btn primary" onclick="saveRecurringCommission()">Uložit provizi</button></div></div></div>
 <script src="assets/js/wealth-exchange.js?v=2026.11.23-2"></script>
-<script src="assets/js/investment-service.js?v=2026.12.07-1"></script>
+<script src="assets/js/investment-service.js?v=2026.12.07-2"></script>
 <script src="assets/js/portfolio-meetings.js?v=2026.12.01-3"></script>
 <script src="assets/js/wealth-crm.js?v=2026.12.01-3"></script>
 <script src="assets/js/fund-profiles.js?v=2026.11.23-2"></script>
@@ -819,6 +819,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/calendar-sync.js?v=2026.11.23-2"></script>
 <script src="assets/js/practice-automation.js?v=2026.11.23-2"></script>
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
-<script src="assets/js/crm.js?v=2026.12.07-servis"></script>
+<script src="assets/js/crm.js?v=2026.12.07-servis2"></script>
 </body>
 </html>

@@ -3992,13 +3992,13 @@ function buildClientDirectoryDataset() {
   clientDirectoryStatsCache = rows;
   return rows;
 }
-function renderClientDirectoryMetrics(all, rows) {
+function renderClientDirectoryMetrics(all, rows, due) {
   const el = byId('clientDirectoryMetrics');
   if (!el) return;
   const recent = all.filter(x => x.s.createdDays !== null && x.s.createdDays <= 30).length,
     stale = all.filter(x => x.s.contactDays === null || x.s.contactDays > 180).length, one = all.filter(x => x.s.products === 1).length,
     open = all.filter(x => x.s.open > 0).length;
-  el.innerHTML = `<div class="client-directory-metric"><strong>${num(state.clients.length)}</strong><span>Klientů celkem</span><small>${num(rows.length)} v aktuálním výběru</small></div><div class="client-directory-metric"><strong>${num(open)}</strong><span>S otevřeným případem</span><small>aktivní obchodní práce</small></div><div class="client-directory-metric"><strong>${num(recent)}</strong><span>Noví za 30 dní</span><small>nově založené karty</small></div><div class="client-directory-metric attention"><strong>${num(stale)}</strong><span>Bez kontaktu přes 180 dní</span><small>včetně nikdy nekontaktovaných</small></div><div class="client-directory-metric"><strong>${num(one)}</strong><span>Jen jeden produkt</span><small>prostor pro další potřeby</small></div>`;
+  el.innerHTML = `<div class="client-directory-metric"><strong>${num(state.clients.length)}</strong><span>Klientů celkem</span><small>${num(rows.length)} v aktuálním výběru</small></div><div class="client-directory-metric"><strong>${num(open)}</strong><span>S otevřeným případem</span><small>aktivní obchodní práce</small></div><div class="client-directory-metric"><strong>${num(recent)}</strong><span>Noví za 30 dní</span><small>nově založené karty</small></div><div class="client-directory-metric attention"><strong>${num(stale)}</strong><span>Bez kontaktu přes 180 dní</span><small>včetně nikdy nekontaktovaných</small></div><div class="client-directory-metric"><strong>${num(one)}</strong><span>Jen jeden produkt</span><small>prostor pro další potřeby</small></div><button class="client-directory-metric service-metric" onclick="byId('clientContactFilter').value='service';byId('clientSort').value='service';renderClients()"><strong>${num(due.size)}</strong><span>Ke schůzce</span><small>servis dnes a po termínu</small></button>`;
 }
 function renderClients() {
   const directory = byId('clientDirectory'), detail = byId('clientDetail');
@@ -4009,20 +4009,20 @@ function renderClients() {
   const q = norm(val('clientSearch')), selectedManager = val('clientManagementFilter'), contactFilter = val('clientContactFilter'),
     productFilter = val('clientProductFilter'), scopeFilter = val('clientScopeFilter'), areaFilter = val('clientAreaFilter'), sort = val('clientSort') || 'name';
   fillManagementSelect('clientManagementFilter', selectedManager, true);
-  const all = buildClientDirectoryDataset();
+  const all = buildClientDirectoryDataset(), due = InvestmentService.directoryDue(CrmWorkflow.day());
   let list = all.filter(x => !selectedManager || clientManagementId(x.c) === selectedManager)
     .filter(x => !q || norm([x.c.name, x.c.phone, x.c.email, x.c.altEmails, x.c.birthId, x.c.address].join(' ')).includes(q))
-    .filter(x => !contactFilter || contactFilter === 'never' && !x.s.last || contactFilter === 'stale' && (x.s.contactDays === null || x.s.contactDays > 180) || contactFilter === 'recent' && x.s.contactDays !== null && x.s.contactDays <= 30)
+    .filter(x => !contactFilter || contactFilter === 'service' && due.has(String(x.c.id)) || contactFilter === 'never' && !x.s.last || contactFilter === 'stale' && (x.s.contactDays === null || x.s.contactDays > 180) || contactFilter === 'recent' && x.s.contactDays !== null && x.s.contactDays <= 30)
     .filter(x => !productFilter || productFilter === 'one' && x.s.products === 1 || productFilter === 'open' && x.s.open > 0);
   list = list.filter(x => !scopeFilter || (scopeFilter === 'unset' ? !x.c.cooperationScope : x.c.cooperationScope === scopeFilter)).filter(x => !areaFilter || x.areas.has(areaFilter));
-  list.sort((a, b) => sort === 'created' ? String(b.s.created).localeCompare(String(a.s.created)) : sort === 'products' ? b.s.products - a.s.products || clientName(a.c).localeCompare(clientName(b.c), 'cs') : sort === 'contact' ? (b.s.contactDays ?? 999999) - (a.s.contactDays ?? 999999) : clientName(a.c).localeCompare(clientName(b.c), 'cs'));
+  list.sort((a, b) => sort === 'service' ? (due.get(String(a.c.id))?.[0].next || '9999').localeCompare(due.get(String(b.c.id))?.[0].next || '9999') || clientName(a.c).localeCompare(clientName(b.c),'cs') : sort === 'created' ? String(b.s.created).localeCompare(String(a.s.created)) : sort === 'products' ? b.s.products - a.s.products || clientName(a.c).localeCompare(clientName(b.c), 'cs') : sort === 'contact' ? (b.s.contactDays ?? 999999) - (a.s.contactDays ?? 999999) : clientName(a.c).localeCompare(clientName(b.c), 'cs'));
   setText('clientCountLabel', `(${num(list.length)}/${num(state.clients.length)})`);
-  renderClientDirectoryMetrics(all, list);
+  renderClientDirectoryMetrics(all, list, due);
   const body = byId('clientList');
   if (body) body.innerHTML = list.map(({c, s, areas}) => {
     const p = managementPartner(clientManagementId(c)), contact = [c.email, c.phone].filter(Boolean).join(' · ') || 'bez kontaktu',
       last = s.last ? `${dateObj(s.last).toLocaleDateString('cs-CZ')} (${num(s.contactDays)} d)` : 'nikdy', created = s.created ? dateObj(s.created).toLocaleDateString('cs-CZ') : 'neuvedeno';
-    return `<tr class="client-directory-row client-row ${providerImportNeedsReview(c.id) ? 'provider-needs-review' : ''}" onclick="selectClient(${c.id})"><td><div class="client-directory-person"><div class="avatar">${esc(initials(c.name))}</div><div><b>${esc(clientName(c))}</b>${providerImportBadge(c.id)}<small>${esc(contact)}</small></div></div></td><td><div class="manager-avatar ${p.own ? '' : 'partner'}" title="${esc((p.company || '') + ' · ' + p.name)}">${esc(initials(p.name))}</div></td><td>${esc(c.cooperationScope || 'Neuvedeno')}</td><td><b>${num(s.products)}</b><span class="client-contact-age">produktů · ${esc([...areas].map(areaLabel).join(', '))}</span></td><td>${s.open ? `<span class="badge blue">${num(s.open)} v řešení</span>` : '<span class="note">0</span>'}</td><td><b>${esc(last)}</b><span class="client-contact-age ${s.contactDays === null || s.contactDays > 180 ? 'stale' : ''}">${s.contactDays === null ? 'kontakt chybí' : s.contactDays > 180 ? 'zkontrolovat kontakt' : 'kontakt evidován'}</span></td><td>${esc(created)}${s.createdDays !== null ? `<span class="client-contact-age">před ${num(s.createdDays)} dny</span>` : ''}</td><td><button class="btn slim" onclick="event.stopPropagation();selectClient(${c.id})">Otevřít</button></td></tr>`;
+    return `<tr class="client-directory-row client-row ${providerImportNeedsReview(c.id) ? 'provider-needs-review' : ''}" onclick="selectClient(${c.id})"><td><div class="client-directory-person"><div class="avatar">${esc(initials(c.name))}</div><div><b>${esc(clientName(c))}</b>${providerImportBadge(c.id)}${(due.get(String(c.id)) || []).map(s=>`<small class="service-reason">${InvestmentService.topics[s.topic].label} · ${liquidity_fmtDate(s.next)}</small>`).join('')}<small>${esc(contact)}</small></div></div></td><td><div class="manager-avatar ${p.own ? '' : 'partner'}" title="${esc((p.company || '') + ' · ' + p.name)}">${esc(initials(p.name))}</div></td><td>${esc(c.cooperationScope || 'Neuvedeno')}</td><td><b>${num(s.products)}</b><span class="client-contact-age">produktů · ${esc([...areas].map(areaLabel).join(', '))}</span></td><td>${s.open ? `<span class="badge blue">${num(s.open)} v řešení</span>` : '<span class="note">0</span>'}</td><td><b>${esc(last)}</b><span class="client-contact-age ${s.contactDays === null || s.contactDays > 180 ? 'stale' : ''}">${s.contactDays === null ? 'kontakt chybí' : s.contactDays > 180 ? 'zkontrolovat kontakt' : 'kontakt evidován'}</span></td><td>${esc(created)}${s.createdDays !== null ? `<span class="client-contact-age">před ${num(s.createdDays)} dny</span>` : ''}</td><td><button class="btn slim" onclick="event.stopPropagation();selectClient(${c.id})">Otevřít</button></td></tr>`;
   }).join('') || '<tr><td colspan="8" class="note">Tomuto výběru neodpovídá žádný klient.</td></tr>';
   if (!clientDirectoryMode) renderClientDetail();
 }
@@ -14751,13 +14751,13 @@ function renderInvestmentDetail(row) {
   const items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
   const invested=items.reduce((s,x)=>s+investmentInvestedAmount(x),0),gain=items.reduce((s,x)=>s+investmentReportedGain(x),0),annualItems=items.filter(x=>investmentReportedAnnualPct(x)!=null),annualWeight=annualItems.reduce((s,x)=>s+(+x.amount||0),0);
   const filtered={...row,items,current:items.reduce((s,x)=>s+(+x.amount||0),0),invested,realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0),gain,gainPct:invested?items.reduce((sum,x)=>sum+investmentReportedPct(x)*investmentInvestedAmount(x),0)/invested:0,annualReturnPct:annualWeight?annualItems.reduce((s,x)=>s+investmentReportedAnnualPct(x)*(+x.amount||0),0)/annualWeight:null};
-  return InvestmentService.card(row.client)+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'investice',true)+renderInvestmentDetailContent(filtered);
+  return InvestmentService.card(row.client,'investment')+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'investice',true)+renderInvestmentDetailContent(filtered);
 }
 function renderFkClientDetail(row) {
   if(!row?.client)return renderFkClientDetailContent(row);
   const bar=clientProviderBar('fki',row.client.id,[...row.items,...(row.pendingRows||[])]),selected=clientProviderSelection('fki',row.client.id);
   const items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
-  return InvestmentService.card(row.client)+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'fki',true)+renderFkClientDetailContent({...row,items,aum:items.reduce((s,x)=>s+(+x.amount||0),0),invested:items.reduce((s,x)=>s+(+x.invested||0),0),realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0)});
+  return InvestmentService.card(row.client,'investment')+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'fki',true)+renderFkClientDetailContent({...row,items,aum:items.reduce((s,x)=>s+(+x.amount||0),0),invested:items.reduce((s,x)=>s+(+x.invested||0),0),realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0)});
 }
 function pensions_pRenderClientDetail(row) {
   const bar=clientProviderBar('penze',row.clientId,row.items),selected=clientProviderSelection('penze',row.clientId),items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
@@ -16224,7 +16224,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'Celkový orientační odhad FKI vedle ověřené hodnoty na kartě klienta.';
+const VERSION_NOTE = 'V seznamu klientů najdeš termíny servisu investic, penzí a životního pojištění.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
