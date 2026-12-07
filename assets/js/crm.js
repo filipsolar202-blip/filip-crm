@@ -3089,7 +3089,7 @@ function mergeClientsFromModal() {
     const src = selectedMergeClientFor(k);
     if (src && src[k]) master[k] = src[k];
   });
-  clients.filter(c => c.id !== masterId).forEach(c => {mergeWealthProfiles(master, c);CrmLife.mergeClient(master,c);CrmForms.mergeClient(master,c);CrmLoans.mergeClient(master,c);CrmLibrary.merge(master,c);});
+  clients.filter(c => c.id !== masterId).forEach(c => {InvestmentService.merge(master,c);mergeWealthProfiles(master, c);CrmLife.mergeClient(master,c);CrmForms.mergeClient(master,c);CrmLoans.mergeClient(master,c);CrmLibrary.merge(master,c);});
   master.aliases = [...new Set([...String(master.aliases || '').split(',').map(x => x.trim()), ...originalNames].filter(x => x && norm(x) !== norm(master.name)))].join(', ');
   const loserIds = clients.map(c => c.id).filter(id => id !== masterId),
     loserSet = new Set(loserIds.map(String));
@@ -4484,6 +4484,7 @@ function renderClientDetailContent() {
     last = clientLastContact(c), lastDays = clientDaysSince(last), next = clientNextAction(c.id), activeOpps = opps.filter(isOpenOpportunity),
     totalAum = invSummary.total + pensionSummary.total;
   el.innerHTML = `<div class="client-back-row"><button class="client-back-button" onclick="openClientDirectory()">← Zpět na seznam klientů</button><div class="client-primary-actions"><button class="btn" onclick="CrmCompleteReport.open(${Number(c.id)})">Export klientských dat</button>${clientSectionAction(c)}${clientSection !== 'insuranceClaims' ? `<button class="btn" onclick="openInsuranceClaim(${Number(c.id)})">+ Pojistná událost</button>` : ''}<button class="btn" onclick="openNoteModal(${c.id})">+ Poznámka</button><button class="btn" onclick="openClientModal(${c.id})">Upravit klienta</button></div></div><div class="client-hero ${providerImportNeedsReview(c.id) ? 'provider-needs-review' : ''}"><div class="avatar">${esc(initials(c.name))}</div><div class="detail-title"><div class="eyebrow">Karta klienta · ${managementBadge(c)}</div><h2>${esc(clientName(c))}${age !== null ? `<span class="client-age">· ${num(age)} let</span>` : ''}</h2><div class="chips"><span class="badge ${lastDays === null || lastDays > 180 ? 'orange' : 'green'}">${last ? `Poslední kontakt ${dateObj(last).toLocaleDateString('cs-CZ')} · před ${num(lastDays)} dny` : 'Kontakt zatím neevidován'}</span>${c.birthId ? `<span class="chip">RČ/IČO: ${esc(c.birthId)}</span>` : ''}${clientSourceSummary(c)}<span class="chip">Rozsah: ${esc(c.cooperationScope || 'Neuvedeno')}</span></div></div>${contactGrid(c)}</div>${providerImportNotice(c.id)}${investmentPendingClientNotice(c.id)}<div class="client-summary-strip"><div class="client-summary-tile"><small>Aktivní případy</small><b>${num(activeOpps.length)}</b><span>${activeOpps[0] ? esc(activeOpps[0].product || activeOpps[0].category) : 'nic není v řešení'}</span></div><div class="client-summary-tile"><small>Portfolio a penze</small><b>${money(totalAum)}</b><span>${num(invSummary.items.length + pensionSummary.items.length)} evidovaných pozic</span></div><div class="client-summary-tile"><small>Smlouvy</small><b>${num(contracts.length)}</b><span>${num(deals.length)} uzavřených obchodů</span></div><div class="client-summary-tile"><small>Další krok</small><b>${next ? dateObj(next.date).toLocaleDateString('cs-CZ') : 'Není'}</b><span>${next ? esc([next.title,next.text].filter(Boolean).join(' · ')) : 'naplánujte další kontakt'}</span></div></div><div class="subnav"></div>`;
+  el.querySelector('.subnav').insertAdjacentHTML('beforebegin', InvestmentService.card(c));
   const labels = {
     overview: 'Přehled',
     portfolio: 'Portfolio',
@@ -9181,7 +9182,7 @@ function backupCountValue(s, key) {
   if (key === 'lifeCalculations') return (s.clients||[]).filter(c=>c.lifeInsurance?.data).length;
   if (key === 'lifeHistory') return (s.clients||[]).reduce((n,c)=>n+(c.lifeInsurance?.history?.length||0),0);
   if (key === 'workEstimates') return (s.activities||[]).filter(a=>a.workEstimate).length;
-  if (key === 'serviceRecords') return (s.contracts||[]).filter(c=>c.serviceDueDate||c.serviceCycles?.length).length+(s.activities||[]).filter(a=>a.serviceCycle||a.referralPreparation).length;
+  if (key === 'serviceRecords') return (s.clients||[]).filter(c=>c.investmentService).length+(s.contracts||[]).filter(c=>c.serviceDueDate||c.serviceCycles?.length).length+(s.activities||[]).filter(a=>a.serviceCycle||a.referralPreparation).length;
   if (key === 'capacitySnapshots') return (s.activities||[]).filter(a=>a.capacitySnapshot||a.capacityEstimateHistory?.length).length;
   if (key === 'documentChecklists') return [...(s.opportunities||[]),...(s.deals||[])].filter(x=>x.documentChecklist).length;
   if (key === 'documentChecklistItems') return [...(s.opportunities||[]),...(s.deals||[])].reduce((n,x)=>n+(x.documentChecklist?.items?.length||0),0);
@@ -13424,6 +13425,7 @@ function mergeIncomingState(incoming) {
   CrmTasks.merge(state,incomingState);
   CrmDocuments.merge(state,incomingState,count._mergeIds);
   CrmPractice.merge(state,incomingState,count._mergeIds);
+  for (const c of incomingState.clients) InvestmentService.merge(findClient(count._mergeIds.clients.get(String(c.id))),c);
   count.referrerPayouts = added;
   count.skipped = (count.skipped || 0) + skipped;
   return count;
@@ -14749,13 +14751,13 @@ function renderInvestmentDetail(row) {
   const items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
   const invested=items.reduce((s,x)=>s+investmentInvestedAmount(x),0),gain=items.reduce((s,x)=>s+investmentReportedGain(x),0),annualItems=items.filter(x=>investmentReportedAnnualPct(x)!=null),annualWeight=annualItems.reduce((s,x)=>s+(+x.amount||0),0);
   const filtered={...row,items,current:items.reduce((s,x)=>s+(+x.amount||0),0),invested,realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0),gain,gainPct:invested?items.reduce((sum,x)=>sum+investmentReportedPct(x)*investmentInvestedAmount(x),0)/invested:0,annualReturnPct:annualWeight?annualItems.reduce((s,x)=>s+investmentReportedAnnualPct(x)*(+x.amount||0),0)/annualWeight:null};
-  return providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'investice',true)+renderInvestmentDetailContent(filtered);
+  return InvestmentService.card(row.client)+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'investice',true)+renderInvestmentDetailContent(filtered);
 }
 function renderFkClientDetail(row) {
   if(!row?.client)return renderFkClientDetailContent(row);
   const bar=clientProviderBar('fki',row.client.id,[...row.items,...(row.pendingRows||[])]),selected=clientProviderSelection('fki',row.client.id);
   const items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
-  return providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'fki',true)+renderFkClientDetailContent({...row,items,aum:items.reduce((s,x)=>s+(+x.amount||0),0),invested:items.reduce((s,x)=>s+(+x.invested||0),0),realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0)});
+  return InvestmentService.card(row.client)+providerImportNotice(row.client.id)+bar+investmentPendingPanel(row.client.id,'fki',true)+renderFkClientDetailContent({...row,items,aum:items.reduce((s,x)=>s+(+x.amount||0),0),invested:items.reduce((s,x)=>s+(+x.invested||0),0),realized:items.reduce((s,x)=>s+investmentRealizedAmount(x),0)});
 }
 function pensions_pRenderClientDetail(row) {
   const bar=clientProviderBar('penze',row.clientId,row.items),selected=clientProviderSelection('penze',row.clientId),items=row.items.filter(x=>!selected||(x.company||'Bez společnosti')===selected);
@@ -15744,6 +15746,7 @@ function carryWeeklyGoalForward(slot) {
 function renderDashboard() {
   focusCaptureAum();
   renderDashboardMetrics();
+  InvestmentService.dashboard();
   CrmTasks.render();
 }
 function createActivityFromOpportunity() {
