@@ -1,0 +1,95 @@
+// Gross booked purchases. Balance statements can cover older purchases for AUM,
+// but they are not transactions and must not hide those purchases from history.
+window.InvestmentDepositReport = (() => {
+  function purchases() {
+    const rows = [], represented = new Set(), own = ownManagementId();
+    const available = row => !row.deletedAt && !row.portfolioReplacedBy && !row._investmentExcluded && !row._fkiExcluded;
+    const link = (clientId,kind,id) => JSON.stringify([String(clientId),kind,String(id)]);
+    function remember(clientId,kind,id) {
+      if (id) represented.add(link(clientId,kind,id));
+    }
+    function add(id,date,company,product,amount,area,currency) {
+      const client = findClient(id);
+      if (!client || clientManagementId(client)!==own || !(amount>0) || !Number.isFinite(amount)) return;
+      rows.push({id:String(id),client:clientName(client),date,company:fundCompanySortName(company),product:product || 'Neuvedeno',
+        amount,area,currency:String(currency || 'CZK').trim().toUpperCase()});
+    }
+    for (const r of portfolioReadOwnedRecords(null).filter(available)) {
+      const id = portfolioRecordClientId(r), area = investmentRecordArea(r);
+      remember(id,'deal',r._crmDealId);
+      remember(id,'contract',r._crmContractId);
+      remember(id,r._crmSourceType,r._crmSourceId);
+      remember(id,'scenario',r._crmScenarioLinkKey);
+      if (invIsWithdrawal(r) || investmentRecordIsPending(r) || isPensionReportItem({product:invProductType(r)})) continue;
+      add(id,investmentSettlementInfo(r,area,'record').purchaseDate,invCompany(r),invFund(r),invDeposit(r),area,r['Měna'] || r.currency);
+    }
+    const snapshots = new Map();
+    for (const s of state.investmentSnapshots.filter(available)) {
+      if (s.scope!=='purchase') continue;
+      const key = investmentSnapshotKeyForSnapshot(s), previous = snapshots.get(key);
+      if (!previous || String(s.date || '')>=String(previous.date || '')) snapshots.set(key,s);
+    }
+    const recordLinks = new Set(represented);
+    for (const s of snapshots.values()) {
+      const links = [['deal',s.sourceDealId],['contract',s.sourceContractId],['scenario',s.sourceScenarioLinkKey]];
+      const counted = links.some(([kind,id])=>id && recordLinks.has(link(s.clientId,kind,id)));
+      links.forEach(([kind,id])=>remember(s.clientId,kind,id));
+      if (counted || investmentSnapshotIsPending(s) || isPensionReportItem(s)) continue;
+      add(s.clientId,investmentSettlementInfo(s).purchaseDate,s.company,s.product,Number(s.investedBeforeRedemption ?? s.invested),'investice',s.currency);
+    }
+    for (const kind of ['deal','contract']) {
+      const sources = kind==='deal' ? state.deals : state.contracts;
+      for (const r of sources.filter(available)) {
+        const area = kind==='deal' ? areaForDeal(r) : areaForContract(r);
+        if (!['fki','investice'].includes(area) || isPensionReportItem(r)) continue;
+        const counted = represented.has(link(r.clientId,kind,r.id)) ||
+          (r.scenarioLinkKey && represented.has(link(r.clientId,'scenario',r.scenarioLinkKey))) ||
+          (kind==='contract' && r.fromDealId && represented.has(link(r.clientId,'deal',r.fromDealId)));
+        remember(r.clientId,kind,r.id);
+        if (kind==='deal') remember(r.clientId,'contract',r.contractId || r.fromContractId);
+        const info = investmentSettlementInfo(r,area,'entity');
+        if (counted || r.portfolioPending || info.pending) continue;
+        remember(r.clientId,'scenario',r.scenarioLinkKey);
+        add(r.clientId,info.purchaseDate,r.company,r.product,kind==='deal'?dealVolume(r):parseMoney(r.amount),area,r.currency);
+      }
+    }
+    return rows;
+  }
+
+  function amounts(rows) {
+    const totals = new Map();
+    for (const r of rows) totals.set(r.currency,(totals.get(r.currency)||0)+r.amount);
+    return [...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>
+      currency==='CZK' ? money(value) : num(value)+' '+esc(currency)).join(' + ') || money(0);
+  }
+
+  function render() {
+    const out = byId('depositReportResult');
+    if (!out) return;
+    if (!out.dataset.initialized) {
+      setVal('depositFrom',CrmWorkflow.day().slice(0,4)+'-01-01');
+      setVal('depositTo',CrmWorkflow.day());
+      out.dataset.initialized='1';
+    }
+    const from = val('depositFrom'), to = val('depositTo'), provider = byId('depositCompany'), selected = provider.value;
+    const all = withPortfolioReadContext(purchases);
+    const companies = [...new Set(all.map(r=>r.company))].sort((a,b)=>a.localeCompare(b,'cs'));
+    provider.innerHTML = '<option value="">Všechny společnosti</option>'+companies.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    if (companies.includes(selected)) provider.value=selected;
+    if (from && to && from>to) {out.textContent='Začátek období musí být před jeho koncem nebo ve stejný den.';return;}
+    const rows = all.filter(r=>(!from || r.date>=from) && (!to || r.date<=to) && (!provider.value || r.company===provider.value))
+      .sort((a,b)=>b.date.localeCompare(a.date) || a.client.localeCompare(b.client,'cs'));
+    const byCompany = val('depositGroup')==='company', groups = new Map();
+    for (const r of rows) {
+      const key = byCompany ? r.company : r.id;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(r);
+    }
+    const title = group=>byCompany ? group[0].company : group[0].client;
+    const details = [...groups.values()].sort((a,b)=>title(a).localeCompare(title(b),'cs')).map(group=>
+      `<details class="mini-card"><summary><strong>${esc(title(group))}</strong> · ${amounts(group)}</summary><div class="table-wrap"><table class="compact-table"><thead><tr><th>Datum nákupu</th><th>${byCompany?'Klient':'Společnost'}</th><th>Fond / produkt</th><th>Vloženo</th></tr></thead><tbody>${group.map(r=>
+        `<tr><td>${liquidity_fmtDate(r.date)}</td><td>${esc(byCompany?r.client:r.company)}</td><td>${esc(r.product)} · ${areaLabel(r.area)}</td><td class="money">${amounts([r])}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
+    out.innerHTML = `<p>Celkem vloženo <strong>${amounts(rows)}</strong> · Počet nákupů: ${rows.length}</p>${details || '<p class="note">Pro tento výběr nejsou evidované žádné potvrzené nákupy.</p>'}`;
+  }
+  return {render};
+})();

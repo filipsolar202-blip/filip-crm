@@ -3471,6 +3471,7 @@ function renderCommissionReport() {
 function renderReports() {
   const table = byId('reportProviderTable');
   if (!table) return;
+  InvestmentDepositReport.render();
   const items = managementInvestmentItems(ownManagementId()),
     inv = items.filter(x => investmentAreaOfItem(x) === 'investice'),
     fki = items.filter(x => investmentAreaOfItem(x) === 'fki'),
