@@ -9,6 +9,9 @@ import re
 import shutil
 import sys
 import tempfile
+import plistlib
+import threading
+import subprocess
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +27,34 @@ ATTACHMENT_DIR = BASE_DIR / "attachments"
 LOG_DIR = BASE_DIR / "logs"
 MAX_BODY = 250 * 1024 * 1024
 ALLOWED_ORIGINS = {"https://filipsolar202-blip.github.io", "http://127.0.0.1:48730", "http://localhost:48730", "null"}
+
+
+STATE_LOCK = threading.RLock()
+
+
+def revision(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def mobile_changes():
+    agent = Path.home() / "Library/LaunchAgents/cz.filipcrm.drive-snapshot.plist"
+    if not agent.exists():
+        return []
+    root = Path(plistlib.loads(agent.read_bytes())["ProgramArguments"][-1])
+    folder = root / "FILIP CRM – automatické zálohy"
+    folder_id = subprocess.check_output(["/usr/bin/xattr", "-p", "com.google.drivefs.item-id#S", str(folder)], text=True).strip()
+    prefix = "FILIP-CRM-mobil-" + folder_id + "-"
+    result = []
+    for path in root.glob(prefix + "*.json"):
+        if path.is_symlink() or path.stat().st_size > MAX_BODY:
+            continue
+        batch = json.loads(path.read_bytes())
+        if (isinstance(batch, dict) and isinstance(batch.get("edits"), list)
+                and batch.get("folder") == folder_id and isinstance(batch.get("at"), str)
+                and re.fullmatch(r"[a-f0-9-]{36}", str(batch.get("id", "")))
+                and path.name == prefix + batch["id"] + ".json"):
+            result.append(batch)
+    return result
 
 
 def now_stamp():
@@ -296,6 +327,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         ensure_dirs()
         parsed = urlparse(self.path)
+        if parsed.path == "/mobile-changes":
+            if not origin_allowed(self):
+                return json_response(self, 403, {"ok": False})
+            try:
+                return json_response(self, 200, mobile_changes())
+            except (OSError, ValueError, KeyError):
+                return json_response(self, 503, {"error": "Disk není připraven"})
         if parsed.path == "/form-inbox":
             return form_api(self)
         if parsed.path == "/status":
@@ -310,10 +348,12 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if parsed.path == "/state":
-            state = read_state()
+            content = STATE_FILE.read_bytes() if STATE_FILE.exists() else b""
+            state = json.loads(content) if content else None
             json_response(self, 200, {
                 "ok": True,
                 "state": state,
+                "revision": revision(content),
                 "hasState": state is not None,
                 "updatedAt": datetime.fromtimestamp(STATE_FILE.stat().st_mtime).isoformat(timespec="seconds") if STATE_FILE.exists() else "",
                 "counts": counts(state),
@@ -383,25 +423,37 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(state, dict):
                 json_response(self, 400, {"ok": False, "error": "Chybí CRM data."})
                 return
-            previous_backup = None
-            if STATE_FILE.exists() and payload.get("backup", True):
-                previous_backup = backup_state_file(payload.get("reason") or "pred-ulozenim")
-            attachment_count = externalize_attachments(state)
-            state.setdefault("_diskStorage", {})
-            state["_diskStorage"].update({
-                "savedAt": datetime.now().isoformat(timespec="seconds"),
-                "baseDir": str(BASE_DIR),
-                "attachmentsExternalized": attachment_count,
-            })
-            atomic_write(STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2))
-            json_response(self, 200, {
-                "ok": True,
-                "state": state,
-                "stateFile": str(STATE_FILE),
-                "backup": previous_backup,
-                "counts": counts(state),
-                "attachmentsExternalized": attachment_count,
-            })
+            with STATE_LOCK:
+                if STATE_FILE.exists():
+                    current = STATE_FILE.read_bytes()
+                    old = json.loads(current)
+                    if old.get("clients") and not state.get("clients"):
+                        return json_response(self, 409, {"ok": False, "error": "Prázdný seznam klientů nelze automaticky zapsat přes existující CRM."})
+                    applied = set(old.get("_mobileApplied", []))
+                    if ((payload.get("revision") or applied) and payload.get("revision") != revision(current)
+                            or not applied.issubset(state.get("_mobileApplied", []))):
+                        return json_response(self, 409, {"ok": False, "error": "Stará verze CRM"})
+                previous_backup = None
+                if STATE_FILE.exists() and payload.get("backup", True):
+                    previous_backup = backup_state_file(payload.get("reason") or "pred-ulozenim")
+                attachment_count = externalize_attachments(state)
+                state.setdefault("_diskStorage", {})
+                state["_diskStorage"].update({
+                    "savedAt": datetime.now().isoformat(timespec="seconds"),
+                    "baseDir": str(BASE_DIR),
+                    "attachmentsExternalized": attachment_count,
+                })
+                saved = json.dumps(state, ensure_ascii=False, indent=2)
+                atomic_write(STATE_FILE, saved)
+                json_response(self, 200, {
+                    "ok": True,
+                    "state": state,
+                    "stateFile": str(STATE_FILE),
+                    "revision": revision(saved.encode()),
+                    "backup": previous_backup,
+                    "counts": counts(state),
+                    "attachmentsExternalized": attachment_count,
+                })
             return
         if parsed.path == "/backup":
             target = backup_state_file(payload.get("reason") or "manual")
@@ -412,12 +464,15 @@ class Handler(BaseHTTPRequestHandler):
             if not target:
                 json_response(self, 404, {"ok": False, "error": "Záloha nenalezena."})
                 return
-            previous_backup = backup_state_file("pred-obnovou-ze-zalohy")
-            shutil.copy2(target, STATE_FILE)
-            state = read_state()
+            with STATE_LOCK:
+                previous_backup = backup_state_file("pred-obnovou-ze-zalohy")
+                content = target.read_bytes()
+                state = json.loads(content)
+                atomic_write(STATE_FILE, content.decode("utf-8"))
             json_response(self, 200, {
                 "ok": True,
                 "state": state,
+                "revision": revision(content),
                 "restored": backup_info(target),
                 "backup": previous_backup,
                 "counts": counts(state),

@@ -107,6 +107,7 @@ function def() {
   };
 }
 function loadState() {
+  if (MobileDrive.mobile) return def();
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null') || def();
     const needsHistorySave = (Array.isArray(raw.activities) ? raw.activities : []).some(a => activityIsInformational(a) && (!a.completed || a.recordKind !== 'history'));
@@ -519,6 +520,7 @@ function persist() {
   invalidatePortfolioReadContext();
   state = normalizeState(state);
   clientDirectoryStatsCache = null;
+  if (MobileDrive.mobile) { MobileDrive.capture(); return true; }
   try {
     localStorage.setItem(STORE, JSON.stringify(state));
     window.__lastPersistOk = true;
@@ -533,6 +535,7 @@ function persist() {
   }
 }
 function uid() {
+  if (MobileDrive.mobile) { const n=crypto.getRandomValues(new Uint32Array(2)); return 1000000000000 + (n[0] % 1000000) * 4294967296 + n[1]; }
   return state.nextId++;
 }
 function today() {
@@ -605,6 +608,10 @@ function localStorageWriteState() {
   }
 }
 function setDiskBanner(html = '') {
+  let notice=byId('storageNotice');
+  if(!notice){notice=document.createElement('div');notice.id='storageNotice';notice.setAttribute('role','status');notice.style.cssText='position:sticky;top:0;z-index:90;background:#fff3dc;color:#553b12;padding:.65rem 1rem';document.body.prepend(notice);}
+  notice.hidden=!html;
+  notice.innerHTML=html;
   const el = byId('diskBanner');
   if (!el) return;
   if (!html) {
@@ -635,6 +642,7 @@ function diskBackupLabel(b) {
   return `${b.updatedAt || ''} · ${diskBackupSize(b.size)} · ${num(b.counts?.clients || 0)} klientů · ${num(b.counts?.contracts || 0)} smluv · ${num(b.counts?.deals || 0)} obchodů · ${num(b.counts?.insuranceClaims || 0)} pojistných událostí`;
 }
 function diskFileUrl(ref) {
+  if (MobileDrive.mobile) return MobileDrive.file(ref);
   return DISK_STORAGE_URL + '/file?ref=' + encodeURIComponent(ref || '');
 }
 function diskStateWeight(source) {
@@ -647,6 +655,7 @@ function queueDiskSave(reason = 'autosave') {
   diskSaveTimer = setTimeout(() => saveStateToDisk(reason), 450);
 }
 async function saveStateToDisk(reason = 'autosave', manual = false) {
+  if (MobileDrive.mobile || !diskLoadDone) return;
   if (diskSaveInFlight) {
     diskSavePending = true;
     return;
@@ -661,14 +670,20 @@ async function saveStateToDisk(reason = 'autosave', manual = false) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
+        revision: diskRevision,
         state: JSON.parse(sentState),
         reason,
         backup: true
       }),
       cache: 'no-store'
     });
+    if (response.status === 409) {
+      setDiskBanner('Na disku je jiná verze CRM. Zápis byl zastaven. Místní úpravy zůstaly v této kartě. Před načtením aktuálních dat je exportuj v záložce Záloha.');
+      return;
+    }
     if (!response.ok) throw new Error('disk ' + response.status);
     const payload = await response.json();
+    diskRevision = payload.revision || null;
     if (!payload.ok) throw new Error(payload.error || 'Uložení na disk se nepovedlo.');
     if (payload.state && JSON.stringify(state) === sentState) {
       state = normalizeState(payload.state);
@@ -688,10 +703,10 @@ async function saveStateToDisk(reason = 'autosave', manual = false) {
     diskStorageStatus = {
       ok: false,
       checked: true,
-      message: `<b>Diskové úložiště teď neběží.</b><br>CRM dál drží nouzovou kopii v prohlížeči. Spusť <b>install-local-crm-storage-autostart.command</b> a pak klikni na „Zkontrolovat disk“.`
+      message: `<b>Zápis na Mac se nepodařil.</b><br>V záložce Záloha zkontroluj připojení k místnímu úložišti.`
     };
     setDiskStorageStatus(diskStorageStatus.message);
-    if (manual) alert('Diskové úložiště zatím neběží. Spusť install-local-crm-storage-autostart.command a zkus to znovu.');
+    if (manual) alert('Uložení na Mac selhalo: '+e.message);
   } finally {
     diskSaveInFlight = false;
     if (diskSavePending) {
@@ -701,16 +716,20 @@ async function saveStateToDisk(reason = 'autosave', manual = false) {
   }
 }
 async function loadStateFromDisk(manual = false) {
+  if (MobileDrive.mobile) { await MobileDrive.refresh(); return true; }
+  let received = false;
   try {
     setDiskStorageStatus('Kontroluji diskové úložiště...');
     const response = await fetch(DISK_STORAGE_URL + '/state', {
       cache: 'no-store'
     });
     if (!response.ok) throw new Error('disk ' + response.status);
+    received = true;
     const payload = await response.json();
     if (payload.ok && payload.hasState && payload.state) {
+      diskRevision=payload.revision || null;
       const diskState=normalizeState(payload.state), localState=normalizeState(state), localAhead=!manual&&((+localState.nextId||0)>(+diskState.nextId||0)||diskStateWeight(localState)>diskStateWeight(diskState));
-      if(localAhead){
+      if(localAhead && !diskState._mobileApplied?.length){
         state=localState;diskLoadDone=true;
         await saveStateToDisk('ochrana-novejsich-dat-z-prohlizece',false);
         setDiskStorageStatus(`<b>Novější data z prohlížeče byla bezpečně zapsána na disk.</b><br>${stateCountsText()} · původní disková verze zůstala v automatické záloze.`);
@@ -732,29 +751,32 @@ async function loadStateFromDisk(manual = false) {
     if (manual) alert('Na disku zatím není uložený stav CRM.');
     return false;
   } catch (e) {
-    diskLoadDone = true;
-    diskStorageStatus = {
-      ok: false,
-      checked: true,
-      message: `<b>Diskové úložiště zatím neběží.</b><br>Spusť <b>install-local-crm-storage-autostart.command</b>. Do té doby CRM používá nouzové uložení v prohlížeči.`
-    };
+    diskLoadDone = false;
+    const message = received ? 'Mac odpověděl, ale CRM data se nepodařilo zobrazit: '+e.message :
+      'Prohlížeč se nespojil s úložištěm na tomto Macu. Zkontroluj oprávnění webu k místní síti a zkus načtení znovu.';
+    diskStorageStatus = {ok:false,checked:true,message:esc(message)};
     setDiskStorageStatus(diskStorageStatus.message);
-    setDiskBanner(`CRM teď nejede z diskové zálohy, ale ze starší kopie v prohlížeči. Proto nemusí najít nové klienty. <button class="btn slim" onclick="loadStateFromDisk(true)">Načíst z disku</button> <button class="btn slim" onclick="showView('settings')">Otevřít Zálohu</button>`);
-    if (manual) alert('Diskové úložiště zatím neběží. Spusť install-local-crm-storage-autostart.command a zkus „Načíst z disku“ znovu.');
+    setDiskBanner(esc(message)+' <button class="btn slim" onclick="loadStateFromDisk(true)">Zkusit znovu</button>');
+    if (manual) alert(message);
     return false;
   }
 }
 async function initDiskStorage() {
+  if (MobileDrive.mobile) { MobileDrive.setup(); return; }
   const loaded = await loadStateFromDisk(false);
   if (loaded) {
-    setTimeout(autoPullGoogleBackup, 700);
+    if (!state._mobileApplied?.length) setTimeout(autoPullGoogleBackup, 700);
+    const checkMobile=()=>MobileDrive.desktop().catch(console.warn);
+    setTimeout(checkMobile, 1200);
+    setInterval(checkMobile, 30000);
+    window.addEventListener('focus',checkMobile);
     return;
   }
   try {
     const response = await fetch(DISK_STORAGE_URL + '/status', {
       cache: 'no-store'
     });
-    if (response.ok) {
+    if (response.ok && (await response.json()).hasState === false) {
       diskLoadDone = true;
       await saveStateToDisk('prvni-presun-z-prohlizece', false);
       setDiskStorageStatus(`<b>Diskové úložiště založené.</b><br>První lokální data z prohlížeče byla zapsaná do složky FILIP-CRM-data.<br>${stateCountsText()}`);
@@ -825,6 +847,7 @@ async function restoreDiskBackupByName(name) {
     if (!response.ok) throw new Error('disk ' + response.status);
     const payload = await response.json();
     if (!payload.ok) throw new Error(payload.error || 'Obnova se nepovedla.');
+    diskRevision = payload.revision || null;
     state = normalizeState(payload.state);
     localStorageWriteState();
     diskLoadDone = true;
@@ -862,7 +885,7 @@ async function checkDiskStorage() {
     diskStorageStatus = {
       ok: false,
       checked: true,
-      message: `<b>Diskové úložiště neběží.</b><br>Spusť soubor <b>install-local-crm-storage-autostart.command</b> ve složce FILIP-CRM.`
+      message: `<b>Prohlížeč se nespojil s místním úložištěm.</b><br>Na Macu zkontroluj povolení přístupu k místní síti.`
     };
     setDiskStorageStatus(diskStorageStatus.message);
   }
@@ -16225,7 +16248,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'V seznamu klientů najdeš termíny servisu investic, penzí a životního pojištění.';
+const VERSION_NOTE = 'Soukromá záloha na iPhonu a přenos změn s kontrolou souběžných úprav.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
@@ -16300,6 +16323,7 @@ let state = loadState(),
     message: 'Diskové úložiště zatím nebylo zkontrolované.'
   },
   diskSaveTimer = null,
+  diskRevision = null,
   diskSaveInFlight = false,
   diskSavePending = false,
   diskLoadDone = false;
