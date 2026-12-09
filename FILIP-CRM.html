@@ -458,6 +458,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
           <p class="note">CRM teď používá lokální složku na Macu jako hlavní sklad dat. Prohlížeč zůstává jen jako nouzová kopie. Přílohy se ukládají jako skutečné soubory ve složce s daty.</p>
           <div class="actions" style="margin-top:12px"><button class="btn" onclick="checkDiskStorage()">Zkontrolovat disk</button><button class="btn" onclick="loadStateFromDisk(true)">Načíst z disku teď</button><button class="btn primary" onclick="manualDiskBackup()">Uložit na disk teď</button></div>
           <div id="diskStorageStatus" class="sync-status">Diskové úložiště zatím nebylo zkontrolované.</div>
+          <details ontoggle="if(this.open)showBrowserRecoveryCopies()"><summary>Místní kopie před aktualizací</summary><div id="browserRecoveryList" class="actions"></div></details>
           <div class="divider"></div>
           <div class="eyebrow">Historie na disku</div><h2>Obnova z diskové zálohy</h2>
           <p class="note">Každá ruční disková záloha se uloží jako samostatná kopie. Nejnovější se nabídne automaticky, starší jde vybrat ručně.</p>
@@ -835,6 +836,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
 <script src="assets/js/mobile-merge.js"></script>
 <script src="assets/js/mobile-drive.js"></script>
-<script src="assets/js/crm.js?v=2026.12.09-investice1"></script>
+<script src="assets/js/crm.js?v=2026.12.09-sync1"></script>
 </body>
 </html>

@@ -645,9 +645,52 @@ function diskFileUrl(ref) {
   if (MobileDrive.mobile) return MobileDrive.file(ref);
   return DISK_STORAGE_URL + '/file?ref=' + encodeURIComponent(ref || '');
 }
-function diskStateWeight(source) {
-  const keys=['clients','contracts','deals','opportunities','insuranceClaims','notes','activities','workPilots','workOutputs','investmentRecords','investmentSnapshots','providerImports','analysisEntries','delegationProcesses'];
-  return (source?.clients||[]).reduce((n,c)=>n+(c.documents||[]).length+(c.emailArchive||[]).length,0)+keys.reduce((sum,key)=>sum+(Array.isArray(source?.[key])?source[key].length:0),0) + (source?.insuranceClaims || []).reduce((sum, claim) => sum + (claim.history?.length || 0) + (claim.attachments?.length || 0), 0) + (source?.activities || []).filter(a => a.work && typeof a.work === 'object').length + (source?.providerImports || []).reduce((sum, batch) => sum + (batch.entries?.length || 0), 0);
+async function browserRecoveryStore(mode, operation) {
+  const db = await new Promise((resolve,reject) => {
+    const request = indexedDB.open('filip-crm-local-recovery',1);
+    request.onupgradeneeded = () => request.result.createObjectStore('copies');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction('copies',mode);
+      const request = operation(tx.objectStore('copies'));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error || new Error('Záchrannou kopii nelze uložit.'));
+    });
+  } finally { db.close(); }
+}
+async function preserveBrowserCopy(local, disk) {
+  if (local === disk) return;
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(local));
+  const key = Array.from(new Uint8Array(digest),n => n.toString(16).padStart(2,'0')).join('');
+  if (await browserRecoveryStore('readonly',store => store.getKey(key))) return;
+  await browserRecoveryStore('readwrite',store => store.put({savedAt:new Date().toISOString(),data:local},key));
+}
+async function showBrowserRecoveryCopies() {
+  const el = byId('browserRecoveryList');
+  try {
+    const keys = await browserRecoveryStore('readonly',store => store.getAllKeys());
+    const links = [];
+    for (const key of keys) {
+      const copy = await browserRecoveryStore('readonly',store => store.get(key));
+      const button = document.createElement('button');
+      button.className = 'btn slim';
+      button.textContent = 'Stáhnout · ' + new Date(copy.savedAt).toLocaleString('cs-CZ');
+      button.onclick = async () => {
+        const saved = await browserRecoveryStore('readonly',store => store.get(key));
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([saved.data],{type:'application/json'}));
+        link.download = 'FILIP-CRM-mistni-kopie-' + saved.savedAt.replace(/:/g,'-') + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href),1000);
+      };
+      links.push({date:copy.savedAt,button});
+    }
+    el.replaceChildren(...links.sort((a,b) => b.date.localeCompare(a.date)).map(x => x.button));
+    if (!links.length) el.textContent = 'Žádné rozdílné místní kopie.';
+  } catch { el.textContent = 'Místní kopie se nepodařilo načíst.'; }
 }
 function queueDiskSave(reason = 'autosave') {
   if (!diskLoadDone) return;
@@ -678,7 +721,9 @@ async function saveStateToDisk(reason = 'autosave', manual = false) {
       cache: 'no-store'
     });
     if (response.status === 409) {
-      setDiskBanner('Na disku je jiná verze CRM. Zápis byl zastaven. Místní úpravy zůstaly v této kartě. Před načtením aktuálních dat je exportuj v záložce Záloha.');
+      clearTimeout(diskSaveTimer);
+      diskSavePending = false;
+      if (await loadStateFromDisk(false)) toast('Načtena aktuální data. Rozdílnou místní kopii najdeš v záložce Záloha.');
       return;
     }
     if (!response.ok) throw new Error('disk ' + response.status);
@@ -727,14 +772,17 @@ async function loadStateFromDisk(manual = false) {
     received = true;
     const payload = await response.json();
     if (payload.ok && payload.hasState && payload.state) {
-      diskRevision=payload.revision || null;
-      const diskState=normalizeState(payload.state), localState=normalizeState(state), localAhead=!manual&&((+localState.nextId||0)>(+diskState.nextId||0)||diskStateWeight(localState)>diskStateWeight(diskState));
-      if(localAhead && !diskState._mobileApplied?.length){
-        state=localState;diskLoadDone=true;
-        await saveStateToDisk('ochrana-novejsich-dat-z-prohlizece',false);
-        setDiskStorageStatus(`<b>Novější data z prohlížeče byla bezpečně zapsána na disk.</b><br>${stateCountsText()} · původní disková verze zůstala v automatické záloze.`);
-        return true;
-      }
+      const diskState = normalizeState(payload.state);
+      const diskText = JSON.stringify(diskState);
+      // Preserve a divergent tab before switching, including edits made while IndexedDB was writing.
+      let localText;
+      do {
+        localText = JSON.stringify(state);
+        if (state.clients.length || localStorage.getItem(STORE)) await preserveBrowserCopy(localText,diskText);
+      } while (JSON.stringify(state) !== localText);
+      clearTimeout(diskSaveTimer);
+      diskSavePending = false;
+      diskRevision = payload.revision || null;
       state = diskState;
       localStorageWriteState();
       diskLoadDone = true;
@@ -752,7 +800,7 @@ async function loadStateFromDisk(manual = false) {
     return false;
   } catch (e) {
     diskLoadDone = false;
-    const message = received ? 'Mac odpověděl, ale CRM data se nepodařilo zobrazit: '+e.message :
+    const message = received ? 'Automatické načtení se nedokončilo. Místní data zůstala v kartě. Důvod: '+e.message :
       'Prohlížeč se nespojil s úložištěm na tomto Macu. Zkontroluj oprávnění webu k místní síti a zkus načtení znovu.';
     diskStorageStatus = {ok:false,checked:true,message:esc(message)};
     setDiskStorageStatus(diskStorageStatus.message);
@@ -13629,6 +13677,10 @@ function autoPullGoogleBackup() {
       const payload = data.backup || data.payload || {},
         incoming = normalizeState(payload.state || payload);
       if (!incoming || !Array.isArray(incoming.clients)) throw new Error('Záloha nemá správný formát pro FILIP CRM.');
+      if (state._investmentRepair && incoming._investmentRepair !== state._investmentRepair) {
+        setGoogleSyncStatus('Na Macu je novější oprava investic. Starší záloha zůstává na Googlu.');
+        return;
+      }
       if (!shouldAutoApplyGoogle(payload, incoming)) {
         setGoogleSyncStatus('<b>Google zkontrolován.</b><br>Na Macu už je stejná nebo novější verze dat.');
         return;
@@ -16276,7 +16328,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'Úprava nákupních pozic a kontrola duplicitních transakcí.';
+const VERSION_NOTE = 'Automatické načtení aktuálních dat z Macu a uchování rozdílné místní kopie.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
