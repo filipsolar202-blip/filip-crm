@@ -36,5 +36,26 @@ const close=(a,b)=>assert(Math.abs(a-b)<.001,`${a} != ${b}`);
  // A deliberate new producer import takes its current amount instead of old CP inputs.
  const imported=await page.evaluate(()=>{const s=state.investmentSnapshots[0];s.manualAumOverride=false;upsertImportedInvestmentSnapshot({...s,current:140000,currentBeforeRedemption:140000,gainAmount:40000,gainPct:40,manualPerformanceOverride:false,date:'2026-02-01'});return investmentSnapshotLiveCurrent(state.investmentSnapshots[0]);});close(imported,140000);
  await open();await page.screenshot({path:'/private/tmp/crm-classic-valuation.png',fullPage:false});
+ // The group button must edit the existing purchase. When several purchases match, ask which one.
+ const purchaseGroup = await page.evaluate(() => {
+   const product = {scope:'purchase',clientId:1,company:'QA',product:'Nákupní fond',isin:'QA0000000056',
+     id:2001,purchaseId:'qa-first',invested:1000,current:1100,purchaseDate:'2025-01-02',date:'2026-01-02',quantity:10,manualAumOverride:true};
+   state.investmentSnapshots.push(product);
+   const key = '1|' + investmentFundKey(investmentSnapshotItem(product));
+   openInvestmentSnapshotModal(1,encodeURIComponent(key));
+   return key;
+ });
+ assert.equal(await page.locator('#isInvested').inputValue(),'1000');
+ const purchaseCount = await page.evaluate(()=>state.investmentSnapshots.length);
+ await fill('isCurrent','1120');await save();
+ assert.deepEqual(await page.evaluate(()=>[state.investmentSnapshots.length,state.investmentSnapshots.find(s=>s.id===2001).current]),[purchaseCount,1120]);
+ await page.evaluate(key=>{
+   const first=state.investmentSnapshots.find(s=>s.id===2001);
+   state.investmentSnapshots.push({...first,id:2002,purchaseId:'qa-second',purchaseDate:'2025-02-02'});
+   openInvestmentSnapshotModal(1,encodeURIComponent(key));
+ },purchaseGroup);
+ assert.equal(await page.locator('#isProduct').inputValue(),'__choose');
+ await page.locator('#isProduct').selectOption('__snapshot:2002');
+ assert.equal(await page.locator('#investmentSnapshotModal').getAttribute('data-snapshot-id'),'2002');
  assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);console.log('PASS classic investment UI: schedules, manual inputs, missing-field calculations, NAV propagation, losses/zero, redemptions, persistence, client isolation and reports.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

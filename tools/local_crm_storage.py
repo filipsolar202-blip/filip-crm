@@ -429,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
                     old = json.loads(current)
                     if old.get("clients") and not state.get("clients"):
                         return json_response(self, 409, {"ok": False, "error": "Prázdný seznam klientů nelze automaticky zapsat přes existující CRM."})
+                    if old.get("_investmentRepair") and state.get("_investmentRepair") != old["_investmentRepair"]:
+                        return json_response(self, 409, {"ok": False, "error": "Na disku je opravené portfolio. Načtěte aktuální data."})
                     applied = set(old.get("_mobileApplied", []))
                     if ((payload.get("revision") or applied) and payload.get("revision") != revision(current)
                             or not applied.issubset(state.get("_mobileApplied", []))):

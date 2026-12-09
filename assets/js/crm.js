@@ -7542,7 +7542,7 @@ function fillInvestmentProductSelect(selectedKey = '') {
   if (!el) return;
   const doubledPrefix = String(clientId) + '|' + String(clientId) + '|';
   if (selectedKey.startsWith(doubledPrefix)) selectedKey = selectedKey.slice(String(clientId).length + 1);
-  const items = classicInvestmentItems().filter(x => String(x.clientId) === String(clientId)),
+  const items = classicInvestmentItemsForClient(clientId),
     seen = new Set();
   const opts = items.map(x => {
     const key = investmentItemKey(x);
@@ -7556,8 +7556,15 @@ function fillInvestmentProductSelect(selectedKey = '') {
   const extra = explicitSnapshots.map(snapshot=>`<option value="__snapshot:${esc(snapshot.id)}">${esc([snapshot.company,snapshot.product,snapshot.scope==='purchase'?'Nákupní pozice':'Aktualizace',investmentSnapshotIsPending(snapshot)?'čeká na připsání':snapshot.purchaseDate].filter(Boolean).join(' · '))}</option>`).join('');
   explicitSnapshots.forEach(snapshot=>seen.add('__snapshot:'+snapshot.id));
   el.innerHTML = opts + extra + '<option value="__custom">Jiný / ručně</option>';
-  if(selectedKey&&seen.has(selectedKey))el.value=selectedKey;
-  if (selectedKey && !seen.has(selectedKey)) el.value = '__custom';
+  if (selectedKey && !seen.has(selectedKey) && selectedKey !== '__custom') {
+    const matches = explicitSnapshots.filter(snapshot => String(clientId) + '|' + investmentFundKey(investmentSnapshotItem(snapshot)) === selectedKey);
+    if (matches.length === 1) selectedKey = '__snapshot:' + matches[0].id;
+    else {
+      el.innerHTML = '<option value="__choose">Vyber nákupní pozici</option>' + (matches.length ? matches.map(s => `<option value="__snapshot:${esc(s.id)}">${esc(s.product)} · ${esc(s.purchaseDate || s.date)} · ${money(s.invested)}</option>`).join('') : opts + extra);
+      selectedKey = '__choose';
+    }
+  }
+  if (selectedKey) el.value = selectedKey;
   syncInvestmentSnapshotProduct();
 }
 function syncInvestmentSnapshotProduct() {
@@ -7588,7 +7595,7 @@ function syncInvestmentSnapshotProduct() {
       setVal('isFundNav', fv.nav || '');
       setVal('isFundNavDate', fv.date || snap?.date || today());
       setVal('isDate', snap?.date || fv.date || today());
-      setVal('isCurrent', snap?.calculationVersion === 2 ? (snap.manualAumOverride ? snap.current : '') : snap?.manualAumOverride === false ? '' : snap?.current ?? item.amount ?? '');
+      setVal('isCurrent', snap?.calculationVersion === 2 ? (snap.manualAumOverride ? snap.current : '') : snap?.manualAumOverride === false ? '' : snap?.current ?? (item.source?.quantity || item.source?.qty ? '' : item.amount ?? ''));
       setVal('isInvested', snap?.investedBeforeRedemption ?? snap?.invested ?? investmentInvestedAmount(item) ?? '');
       setVal('isGainAmount', snap?.gainAmount ?? '');
       setVal('isGainPct', snap?.gainPct ?? '');
@@ -7605,6 +7612,7 @@ function syncInvestmentSnapshotProduct() {
       modal.dataset.navInputs = investmentNavInputs('isIsin','isFundNav','isFundNavDate');
       modal.dataset.performanceInputs = investmentSnapshotPerformanceInputs();
       const valuation = snap ? investmentSnapshotValuation(snap) : null;
+      if (valuation?.kind === 'nav') setVal('isCurrent', '');
       if (valuation?.kind === 'nav' && snap.providerValuation && !snap.manualPerformanceOverride) {
         ['isGainAmount','isGainPct','isAnnualReturnPct'].forEach(id => setVal(id,''));
         modal.dataset.performanceInputs = investmentSnapshotPerformanceInputs();
@@ -7666,6 +7674,7 @@ function updateClassicInvestmentPreview() {
   for (const id of ['isRegularAmount','isRegularFrequency']) byId(id).disabled = !regular;
   const invested = parseMoney(val('isInvested')), qty = parseMoney(val('isQty')) || (parseMoney(val('isSubscribeValue')) > 0 ? invested / parseMoney(val('isSubscribeValue')) : 0), nav = parseMoney(val('isFundNav')), redemption = parseMoney(val('isRedemptionAmount'));
   const gainInput = val('isGainAmount').trim(), pctInput = val('isGainPct').trim(), currentInput = val('isCurrent').trim();
+  byId('isUseNav').hidden = !(currentInput !== '' && qty > 0 && nav > 0);
   const statement = investmentSnapshotPreservedStatement(), current = statement !== null ? statement : currentInput !== '' ? parseMoney(currentInput) : qty > 0 && nav > 0 ? Math.max(0,qty * nav - redemption) : Math.max(0,invested + (gainInput !== '' ? parseMoney(gainInput) : pctInput !== '' ? invested * parseMoney(pctInput) / 100 : 0) - redemption);
   const gain = gainInput !== '' ? parseMoney(gainInput) : pctInput !== '' ? invested * parseMoney(pctInput) / 100 : current + redemption - invested;
   const pct = pctInput !== '' ? parseMoney(pctInput) : invested ? gain / invested * 100 : 0;
@@ -7683,6 +7692,7 @@ function openInvestmentSnapshotModal(clientId = null, encodedKey = '') {
   openModal('investmentSnapshotModal');
 }
 function saveInvestmentSnapshot() {
+  if (val('isProduct') === '__choose') return alert('Nejdřív vyber nákupní pozici.');
   const clientId = +val('isClient');
   if (!clientId) return alert('Vyber klienta.');
   const modalData = byId('investmentSnapshotModal').dataset,
@@ -7751,6 +7761,7 @@ function saveInvestmentSnapshot() {
     };
   const key = investmentSnapshotKeyForSnapshot(snapshot),
     oldIndex = investmentSnapshotUpdateIndex(snapshot, byId('investmentSnapshotModal').dataset.snapshotId || '');
+  if (modalData.snapshotId && String(state.investmentSnapshots[oldIndex]?.id) !== modalData.snapshotId) return alert('Pozice se změnila. Otevři ji znovu z karty klienta.');
   const old = oldIndex >= 0 ? state.investmentSnapshots[oldIndex] : {};
   if (old.scope === 'purchase') { snapshot.scope='purchase';snapshot.purchaseId=old.purchaseId; }
   if(snapshot.scope!=='purchase') snapshot.coveredPurchaseIds=investmentCoveredPurchaseIds({...old,...snapshot});
@@ -10673,8 +10684,10 @@ function fkiSync_crmFkiMaster(company, product, isin = '', fundKey = '') {
   let found = entries.find(([key, v]) => directKey && key === directKey && (!isinKey || norm(v.isin) === isinKey));
   if (!found) found = entries.find(([, v]) => isinKey && norm(v.isin) === isinKey);
   if (!found && isinKey) return {};
-  if (!found) found = entries.find(([, v]) => norm(v.company) === companyKey && norm(cleanInvFundName(v.fond || v.product, v.company)) === norm(cleanInvFundName(product, company)));
-  if (!found) found = entries.find(([, v]) => norm(cleanInvFundName(v.fond || v.product, v.company)).includes(productKey) || productKey.includes(norm(cleanInvFundName(v.fond || v.product, v.company))));
+  if (!found && companyKey && productKey) {
+    const matches = entries.filter(([, v]) => norm(v.company) === companyKey && norm(cleanInvFundName(v.fond || v.product, v.company)) === norm(cleanInvFundName(product, company)));
+    if (matches.length === 1) found = matches[0];
+  }
   return found ? {
     key: found[0],
     ...found[1]
@@ -13914,7 +13927,8 @@ function fkiPosition_previousOpen(clientId, encodedKey = '', encodedRecordKey = 
   const key = encodedKey ? fkiEditor_fkDec(encodedKey) : '',
     records = key ? fkiEditor_fkRecordsForItem(clientId, key) : [],
     recordKey = encodedRecordKey ? fkiEditor_fkDec(encodedRecordKey) : '',
-    r = records.find(x => fkiEditor_fkRecKey(x) === recordKey) || records[0] || {};
+    r = recordKey ? records.find(x => fkiEditor_fkRecKey(x) === recordKey) : records[0] || {};
+  if (!r) return alert('Pozici se nepodařilo dohledat. Otevři znovu kartu klienta.');
   fkiEditor_editingFkRecordKey = r && Object.keys(r).length ? fkiEditor_fkRecKey(r) : '';
   byId('deleteFkRecordBtn').style.display = fkiEditor_editingFkRecordKey ? 'inline-flex' : 'none';
   byId('fkRecFundSelect').innerHTML = fkiEditor_fkFundSelectOptions(key);
@@ -13949,6 +13963,14 @@ function fkiPosition_previousOpen(clientId, encodedKey = '', encodedRecordKey = 
     const data=byId('fkRecCurrent').dataset;data.statementValue=String(resolved.value);data.statementDate=resolved.date;data.statementInputs=fkRecordValuationInputs();
   }
   openModal('fkRecordModal');
+}
+function sameEnteredFundTransaction(existing, incoming) {
+  if (existing.portfolioReplacedBy) return false;
+  const leftIsin = invIsin(existing), rightIsin = invIsin(incoming);
+  if (leftIsin && rightIsin && norm(leftIsin) !== norm(rightIsin)) return false;
+  const fields = [invClientId, invEmissionDate, invPaymentDate, invDeposit, invQty, invSubscribeValue, invTx];
+  return fields.every(get => get(existing) === get(incoming)) &&
+    [invInvestor, invCompany, invFund].every(get => norm(get(existing)) === norm(get(incoming)));
 }
 function liquidity_prevSaveFkRecord2() {
   const client = findClient(fkiEditor_editingFkClientId);
@@ -14005,6 +14027,12 @@ function liquidity_prevSaveFkRecord2() {
   else if (manual) {rec.fkiValuationMode = 'manual';rec.fkiManualCurrent = current;}
   else rec.fkiValuationMode = 'statement';
   const oldIndex = (state.investmentRecords || []).findIndex(r => fkiEditor_fkRecKey(r) === fkiEditor_editingFkRecordKey);
+  if (fkiEditor_editingFkRecordKey && (oldIndex < 0 || String(portfolioRecordClientId(state.investmentRecords[oldIndex])) !== String(client.id))) return alert('Původní pozici klienta se nepodařilo dohledat. Otevři ji znovu v přehledu.');
+  if (oldIndex >= 0 && !invIsin(rec) && norm(invFund(rec)) === norm(invFund(state.investmentRecords[oldIndex])) && norm(invCompany(rec)) === norm(invCompany(state.investmentRecords[oldIndex]))) rec['rp.ISIN'] = invIsin(state.investmentRecords[oldIndex]);
+  if (oldIndex < 0 && invPaymentDate(rec) && invEmissionDate(rec) && invQty(rec) > 0 &&
+      state.investmentRecords.some(r => sameEnteredFundTransaction(r, rec))) {
+    return alert('Stejná transakce už je u klienta evidovaná. Pro opravu otevři její detail.');
+  }
   if (oldIndex >= 0 && (state.investmentRecords[oldIndex]._providerTransactionKey || state.investmentRecords[oldIndex].providerValuation)) {
     const old = state.investmentRecords[oldIndex];
     rec._providerClientId = client.id;
@@ -16248,7 +16276,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'Soukromá záloha na iPhonu a přenos změn s kontrolou souběžných úprav.';
+const VERSION_NOTE = 'Úprava nákupních pozic a kontrola duplicitních transakcí.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
