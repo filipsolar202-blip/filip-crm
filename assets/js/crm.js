@@ -4538,6 +4538,7 @@ function renderClientDetail() {
   CrmWorkflow.mount();
   return result;
 }
+let householdOverviewClient = null;
 function renderClientDetailContent() {
   const c = findClient(selectedClientId),
     el = byId('clientDetail');
@@ -4556,7 +4557,21 @@ function renderClientDetailContent() {
     last = clientLastContact(c), lastDays = clientDaysSince(last), next = clientNextAction(c.id), activeOpps = opps.filter(isOpenOpportunity),
     totalAum = invSummary.total + pensionSummary.total;
   el.innerHTML = `<div class="client-back-row"><button class="client-back-button" onclick="openClientDirectory()">← Zpět na seznam klientů</button><div class="client-primary-actions"><button class="btn" onclick="CrmCompleteReport.open(${Number(c.id)})">Export klientských dat</button>${clientSectionAction(c)}${clientSection !== 'insuranceClaims' ? `<button class="btn" onclick="openInsuranceClaim(${Number(c.id)})">+ Pojistná událost</button>` : ''}<button class="btn" onclick="openNoteModal(${c.id})">+ Poznámka</button><button class="btn" onclick="openClientModal(${c.id})">Upravit klienta</button></div></div><div class="client-hero ${providerImportNeedsReview(c.id) ? 'provider-needs-review' : ''}"><div class="avatar">${esc(initials(c.name))}</div><div class="detail-title"><div class="eyebrow">Karta klienta · ${managementBadge(c)}</div><h2>${esc(clientName(c))}${age !== null ? `<span class="client-age">· ${num(age)} let</span>` : ''}</h2><div class="chips"><span class="badge ${lastDays === null || lastDays > 180 ? 'orange' : 'green'}">${last ? `Poslední kontakt ${dateObj(last).toLocaleDateString('cs-CZ')} · před ${num(lastDays)} dny` : 'Kontakt zatím neevidován'}</span>${c.birthId ? `<span class="chip">RČ/IČO: ${esc(c.birthId)}</span>` : ''}${clientSourceSummary(c)}<span class="chip">Rozsah: ${esc(c.cooperationScope || 'Neuvedeno')}</span></div></div>${contactGrid(c)}</div>${providerImportNotice(c.id)}${investmentPendingClientNotice(c.id)}<div class="client-summary-strip"><div class="client-summary-tile"><small>Aktivní případy</small><b>${num(activeOpps.length)}</b><span>${activeOpps[0] ? esc(activeOpps[0].product || activeOpps[0].category) : 'nic není v řešení'}</span></div><div class="client-summary-tile"><small>Portfolio a penze</small><b>${money(totalAum)}</b><span>${num(invSummary.items.length + pensionSummary.items.length)} evidovaných pozic</span></div><div class="client-summary-tile"><small>Smlouvy</small><b>${num(contracts.length)}</b><span>${num(deals.length)} uzavřených obchodů</span></div><div class="client-summary-tile"><small>Další krok</small><b>${next ? dateObj(next.date).toLocaleDateString('cs-CZ') : 'Není'}</b><span>${next ? esc([next.title,next.text].filter(Boolean).join(' · ')) : 'naplánujte další kontakt'}</span></div></div><div class="subnav"></div>`;
-  el.querySelector('.subnav').insertAdjacentHTML('beforebegin', InvestmentService.card(c));
+  const memberIds = new Set((c.familyLinks || []).map(link => String(link.clientId)));
+  memberIds.delete(String(c.id));
+  const relatives = [...memberIds].map(id => findClient(id)).filter(Boolean);
+  if (clientSection !== 'overview' || householdOverviewClient !== c.id || !relatives.length) householdOverviewClient = null;
+  const household = householdOverviewClient !== null;
+  if (clientSection === 'overview' && relatives.length) {
+    const strip = el.querySelector('.client-summary-strip');
+    strip.insertAdjacentHTML('beforebegin', `<div class="actions" role="group" aria-label="Rozsah přehledu">${['Klient','Domácnost'].map((label,i)=>`<button class="subtab ${Boolean(i)===household?'active':''}" aria-pressed="${Boolean(i)===household}" data-household-view="${i}">${label}</button>`).join('')}</div>`);
+    el.querySelectorAll('[data-household-view]').forEach(button => button.onclick = () => {
+      householdOverviewClient = button.dataset.householdView === '1' ? c.id : null;
+      renderClientDetail();
+    });
+    if (household) strip.outerHTML = CrmCompleteReport.householdCard([c,...relatives]);
+  }
+  if (!household) el.querySelector('.subnav').insertAdjacentHTML('beforebegin', InvestmentService.card(c));
   const labels = {
     overview: 'Přehled',
     portfolio: 'Portfolio',
@@ -4574,6 +4589,7 @@ function renderClientDetailContent() {
   };
   const more = {family:'Rodina',recommendations:'Doporučení',notes:'Poznámky',deals:'Obchody'}, moreActive = Object.keys(more).includes(clientSection);
   el.querySelector('.subnav').innerHTML = Object.entries(labels).map(([k, l]) => `<button class="subtab ${clientSection === k ? 'active' : ''}" onclick="clientSection='${k}';renderClientDetail()">${l}</button>`).join('') + `<details class="client-more-menu"><summary class="subtab ${moreActive ? 'active' : ''}">Více ▾</summary><div class="client-more-panel">${Object.entries(more).map(([k,l])=>`<button onclick="clientSection='${k}';this.closest('details').open=false;renderClientDetail()">${l}</button>`).join('')}<button onclick="openClientReportModal(${c.id})">Report pro klienta</button></div></details>`;
+  if (household) return;
   el.insertAdjacentHTML('beforeend', clientSection === 'documents' ? CrmLibrary.view(c) : clientSection === 'emails' ? CrmLibrary.view(c,'email') : clientSection === 'overview' ? clientOverview(c, contracts, deals, acts, year) : clientSection === 'pendingInvestments' ? investmentPendingPanel(c.id) : clientSection === 'loans' ? CrmLoans.view(c) : clientSection === 'forms' ? CrmForms.view(c) : clientSection === 'life' ? CrmLife.view(c) : clientSection === 'wealth' ? clientWealthHtml(c) : clientSection === 'family' ? clientFamilyHtml(c) : clientSection === 'portfolio' ? clientPortfolio(c, contracts, deals) : clientSection === 'opportunities' ? opportunitiesMini(opps) + closedCasesHtml(state.opportunities.filter(o=>String(o.clientId)===String(c.id)&&!isOpenOpportunity(o))) : clientSection === 'insuranceClaims' ? clientInsuranceClaimsHtml(c.id) : clientSection === 'contracts' ? contractsMini(contracts) : clientSection === 'deals' ? dealsMini(deals, year) : clientSection === 'recommendations' ? recommendationsMini(c) : clientSection === 'notes' ? notesMini(notes) : historyMini(c, acts, clientContracts(c.id), deals));
   if (clientSection === 'loans') CrmLoans.mount(c);
   if (clientSection === 'life') CrmLife.mount(c);

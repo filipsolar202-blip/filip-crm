@@ -257,6 +257,34 @@ c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.clos
    pages.remove();pages=null;investment.classList.remove('print-paginated');placeholder.replaceWith(investment);
   });
  }
+ function portfolioTotals(active,pen){
+  return {
+   classic:active.filter(x=>x.area!=='FKI').reduce((n,x)=>n+x.amount,0),
+   fki:active.filter(x=>x.area==='FKI').reduce((n,x)=>n+x.amount,0),
+   pensions:pen.reduce((n,r)=>n+(Number(r.value)||0),0),
+   unknown:pen.filter(r=>r.value==null||r.value==='').length
+  };
+ }
+ function householdCard(people){
+  const total={classic:0,fki:0,pensions:0,unknown:0};
+  const owners=people.map(person=>{
+   const active=clientOutput_xClientInvestments(person),pending=clientOutput_xPendingInvestments(person);
+   const {contracts,loans,pensions}=defaults(person).rows;
+   const sums=portfolioTotals(active,pensions);
+   for(const k of Object.keys(total))total[k]+=sums[k];
+   const loanIds=new Set(loans.map(r=>r.id));
+   const products=[
+    ...active.map(r=>[r.area,r.product,r.company,money(r.amount)]),
+    ...pensions.map(r=>['DPS / penze',r.product,r.company,money(r.value)]),
+    ...pending.map(r=>['Čeká na připsání',r.product,r.company,money(r.amount)+' sjednáno']),
+    ...loans.map(r=>['Úvěr / financování',r.product,r.company,r.payment?'Platba '+money(r.payment):'—']),
+    ...contracts.filter(r=>!loanIds.has(r.id)).map(r=>['Smlouva',r.product,r.company,r.payment?'Platba '+money(r.payment):'—'])
+   ];
+   return `<section class="mini-card"><div class="toolbar"><h3>${esc(clientName(person))}</h3><b>${money(sums.classic+sums.fki+sums.pensions)}</b></div>${products.length?`<div style="overflow-x:auto"><table><thead><tr><th>Typ</th><th>Produkt</th><th>Společnost</th><th>Částka</th></tr></thead><tbody>${products.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v||'—')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:'<p class="note">Bez evidovaných produktů.</p>'}</section>`;
+  });
+  const tiles=[['Celkem za domácnost',total.classic+total.fki+total.pensions],['Investice',total.classic],['FKI',total.fki],['DPS / penze',total.pensions]];
+  return `<section id="householdPortfolio"><div class="client-summary-strip">${tiles.map(([label,value])=>`<div class="client-summary-tile"><small>${label}</small><b>${money(value)}</b></div>`).join('')}</div>${total.unknown?`<p class="note">Počet penzijních produktů bez zůstatku: ${total.unknown}. Součet zahrnuje známé hodnoty.</p>`:''}${owners.join('')}</section>`;
+ }
  function html(c,d){
   d=syncTone(c,copy(d));const t=(formal,informal)=>tone(c,d)==='informal'?informal:formal;const isMantra=clientManagementId(c)==='mantra';
 
@@ -275,8 +303,7 @@ c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.clos
    if(d.sections.investments)pending.push(...clientOutput_xPendingInvestments(person).filter(x=>chosen.has('pending|'+x.kind+'|'+x.id)).map(label));
    for(const [g,list] of Object.entries(rows))combined[g].push(...list.filter(r=>r.selected).map(label));
    const pen=d.sections.pensions?rows.pensions.filter(r=>r.selected):[];
-   totals.push({name,classic:active.filter(x=>x.area!=='FKI').reduce((n,x)=>n+x.amount,0),fki:active.filter(x=>x.area==='FKI').reduce((n,x)=>n+x.amount,0),
-    pensions:pen.reduce((n,r)=>n+(Number(r.value)||0),0),unknown:pen.filter(r=>r.value==null||r.value==='').length});
+   totals.push({name,...portfolioTotals(active,pen)});
   }
   d.rows=combined;
   const investmentHtml=clientOutput_xReportHtml(c,{summary:true,investments:true,fki:true,pending:true,notice:true},'',{holdings,pending});
@@ -343,5 +370,5 @@ ${brand}`;}
  function mailTone(){if(!mailDraft)return;setVal('reportMailBody',emailText(findClient(mailDraft.clientId),val('reportMailTone')));setVal('reportMailSubject',val('reportMailTone')==='informal'?'Tvůj finanční přehled':'Váš finanční přehled');}
  function mail(){if(!mailDraft||!document.getElementById('reportMailTo').reportValidity())return;prepareClientEmail(findClient(mailDraft.clientId),{externalTracking:true,to:val('reportMailTo'),subject:val('reportMailSubject'),body:val('reportMailBody')});}
  function sent(){if(!mailDraft)return;const c=findClient(mailDraft.clientId),r=c?.completeReportHistory?.find(x=>x.id===val('reportMailRecord')),sentDate=val('reportMailDate'),reminder=val('reportMailReminder');if(!r||!document.getElementById('reportMailTo').reportValidity())return;if(r.sentDate)return alert('Odeslání tohoto přehledu už je zaznamenané. Pro nové odeslání vygenerujte nový přehled.');if(!document.getElementById('reportMailConfirmed').checked)return alert('Potvrďte skutečné odeslání e-mailu s přílohou.');if(!sentDate||sentDate>today()||reminder&&reminder<sentDate)return alert('Zkontrolujte datum odeslání a připomenutí.');const before=copy(state);Object.assign(r,{sentDate,to:val('reportMailTo').trim(),subject:val('reportMailSubject'),body:val('reportMailBody'),sender:clientSenderEmail(c),tone:val('reportMailTone'),reminderDate:reminder});addActivity(c.id,'Email','Odeslán klientský finanční přehled · '+r.subject,true);Object.assign(state.activities.at(-1),{date:sentDate,completedAt:sentDate,reportId:r.id});if(reminder)state.activities.push({id:activities_aUid(),clientId:c.id,type:'Email',recordKind:'activity',date:reminder,text:'Navázat na odeslaný finanční přehled',completed:false,createdAt:today(),reportId:r.id});if(!persist()){state=before;return;}mailDraft=null;closeModal('reportMail');renderActiveView();saveToast('Odeslání přehledu a připomínka uloženy');}
- return {open,save,preview,download,defaults,html,key,prepareMail,mailTone,mail,sent};
+ return {householdCard,open,save,preview,download,defaults,html,key,prepareMail,mailTone,mail,sent};
 })();

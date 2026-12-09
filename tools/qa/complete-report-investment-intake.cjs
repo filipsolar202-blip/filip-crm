@@ -79,6 +79,15 @@ assert.equal(await p.locator('#reportHousehold details').count(),2);
 await p.locator('#reportHousehold details summary').first().click();
 await p.locator('[data-member-remove="40"]').click();await p.evaluate(()=>CrmCompleteReport.save());
 assert.equal(await p.evaluate(()=>findClient(1).familyLinks.length),2);
+await p.evaluate(()=>{selectedClientId=1;clientSection='overview';renderClientDetailContent();});
+await p.locator('[data-household-view="1"]').evaluate(b=>b.click());
+const card=p.locator('#householdPortfolio');
+await card.waitFor({state:'attached'});
+assert.match((await card.textContent()).replace(/\s/g,''),/Celkemzadomácnost850000Kč/);
+assert.match(await card.textContent(),/Vynechaná pojistka člena/);
+assert.match(await card.textContent(),/Penze C/);
+await p.locator('[data-household-view="0"]').evaluate(b=>b.click());
+assert.equal(await card.count(),0);
 if(process.argv.includes('--report-only')){assert.deepEqual(errors,[]);console.log('PASS client report, contract payments, loan instalments and export');return;}
 await p.evaluate(()=>CrmForms.prepare('investments',1));await p.locator('[data-invest-document=identity]').check();const link=await p.locator('#formsLink').inputValue();await q.goto(link.replace('https://filipsolar202-blip.github.io/filip-crm','https://crm.test'));assert.equal(await q.locator('[data-field=clientName]').inputValue(),'Ukázková Jana');assert.equal(await q.locator('[data-document=identity]').count(),0);assert.equal(await q.locator('#clientHelp').evaluate(e=>e.open),false);
 const fields=await q.evaluate(()=>Object.fromEntries(InvestmentSchema.fields.map(f=>[f.id,f.options?f.options.at(-1)[0]:f.type==='number'?'0':f.type==='email'?'qa@example.invalid':f.type==='text'?'Test': 'Nevím'])));
