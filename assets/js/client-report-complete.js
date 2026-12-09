@@ -15,7 +15,7 @@ window.CrmCompleteReport=(()=>{
   return /^\d+(?:\.\d+)?$/.test(number)?number:original;
  }
  function defaults(c){
-  const contracts=clientServiceContracts(c.id);
+  const contracts=clientServiceContracts(c.id).filter(s=>!pensions_pIsPensionContract(s));
   return {version:1,toneOverride:'',requestId:crypto.randomUUID(),contact:{name:clientName(c),address:c.address||'',phone:c.phone||'',email:c.email||''},sections:Object.fromEntries(Object.keys(names).map(k=>[k,true])),rows:{
    contracts:contracts.map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',number:s.number||'',date:s.anniv||'',payment:paymentText(s.amount)})),
    loans:contracts.filter(s=>clientOutput_xContracts(c,'loans').some(x=>same(x.id,s.id))||/staveb/.test(norm([s.type,s.product].join(' ')))).map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',initial:s.initialAmount??s.originalAmount??s.principal??s.volume??'',date:s.startDate||s.dealDate||'',payment:paymentText(s.monthlyPayment??s.payment??s.amount),day:s.paymentDay||'',note:''})),
@@ -33,6 +33,7 @@ window.CrmCompleteReport=(()=>{
  }
  let paymentBaseline=new Map(),paymentChanges=new Map(),previousPayments=new Map();
  function fieldKey(id,field){return JSON.stringify([String(id),field]);}
+ let pensionChanges=new Map(),pensionBaseline=new Map();
  function load(c){
   const fresh=defaults(c),old=c.completeClientReport;
   paymentBaseline=new Map();paymentChanges=new Map();previousPayments=new Map();
@@ -42,6 +43,8 @@ window.CrmCompleteReport=(()=>{
     paymentBaseline.set(fieldKey(contract.id,field),String(contract[field]??''));
    }
   }
+  pensionChanges=new Map();
+  pensionBaseline=new Map(fresh.rows.pensions.map(r=>[r.id,{value:r.value,valueDate:r.valueDate}]));
   if(!old)return fresh;
   for(const [group,rows] of Object.entries(fresh.rows)){
    for(const row of rows){
@@ -91,6 +94,28 @@ window.CrmCompleteReport=(()=>{
    if(el)el.value=input.value;
   }
  }
+ function applyPensionChanges(c){
+  if(!pensionChanges.size)return true;
+  const items=clientOutput_xPensions(c),updates=[];
+  for(const [id,fields] of pensionChanges){
+   const item=items.find(x=>x.kind+'-'+x.id===id);
+   if(!item){alert('Penzijní produkt se změnil. Otevři přehled znovu.');return false;}
+   const source=item.source, live={value:pensionCurrentValue(source,item.kind)??'',valueDate:source.pensionValueDate||source.valueDate||''};
+   const row=draft.rows.pensions.find(r=>r.id===id), update={};
+   for(const k of fields){
+    if(String(live[k])!==String(pensionBaseline.get(id)[k])&&String(live[k])!==String(row[k])){
+     alert('Ocenění penze se od otevření přehledu změnilo. Otevři přehled znovu.');return false;
+    }
+    if(k==='value'){
+     if(row.value!==''&&(!Number.isFinite(Number(row.value))||Number(row.value)<0)){alert('Zadej nezáporný zůstatek v Kč.');return false;}
+     update.pensionCurrent=row.value===''?null:Number(row.value);
+    }else update.pensionValueDate=row.valueDate;
+   }
+   updates.push({item,update});
+  }
+  for(const {item,update} of updates)pensionStoreValuation(item.source,update,item.kind);
+  return true;
+ }
  function applyPayments(){
   const updates=[];
   for(const [key,{id,field,value}] of paymentChanges){
@@ -106,15 +131,18 @@ window.CrmCompleteReport=(()=>{
   for(const {contract,field,value} of updates)contract[field]=value;
   return true;
  }
- const cols={contracts:{product:'Smlouva',company:'Společnost',payment:'Platba (Kč)',number:'Číslo smlouvy',date:'Výročí'},loans:{product:'Produkt',company:'Společnost',initial:'Počáteční výše (Kč)',date:'Datum sjednání',payment:'Měsíční splátka / vklad (Kč)',day:'Den platby',note:'Co služba řeší / poznámka'},investments:{product:'Fond',company:'Společnost',note:'Poznámka pro klienta'},pensions:{product:'Produkt / strategie',company:'Společnost',date:'Od kdy',value:'Aktuální hodnota (Kč)',valueDate:'Hodnota k datu',note:'Poznámka'}};
+ const cols={contracts:{product:'Smlouva',company:'Společnost',payment:'Platba (Kč)',number:'Číslo smlouvy',date:'Výročí'},loans:{product:'Produkt',company:'Společnost',initial:'Počáteční výše (Kč)',date:'Datum sjednání',payment:'Měsíční splátka / vklad (Kč)',day:'Den platby',note:'Co služba řeší / poznámka'},investments:{product:'Fond',company:'Společnost',note:'Poznámka pro klienta'},pensions:{product:'Produkt / strategie',company:'Společnost',date:'Od kdy',value:'Aktuální zůstatek (Kč)',valueDate:'Zůstatek ke dni',note:'Poznámka'}};
  function input(path,v,type='text'){return `<input data-report-path="${esc(path)}" type="${type==='payment'?'text':type}" ${type==='payment'?'inputmode="decimal"':''} ${type==='number'?'step="any"':''} value="${esc(v??'')}">`;}
- function open(id){const c=findClient(id);if(!c)return;owner=c.id;draft=syncTone(c,load(c));crmExtraModal('completeReport','Export klientských dat · '+clientName(c),`<p class="note">Vyberte, co klient uvidí. Po uložení se upravená platba zapíše i do příslušné smlouvy. Ostatní úpravy platí pro tento přehled. Rodné číslo ani datum narození se nepřebírají. Chybějící údaje můžete doplnit, prázdná částka není nula.</p><label class=field>Oslovení v přehledu<select data-report-path="toneOverride"><option value="" ${!draft.toneOverride?'selected':''}>Podle karty klienta · ${c.communicationTone==='informal'?'tykání':'vykání'}</option><option value="informal" ${draft.toneOverride==='informal'?'selected':''}>Tykání</option><option value="formal" ${draft.toneOverride==='formal'?'selected':''}>Vykání</option></select></label><p class=note>Volba platí pro tento export i navazující dotazník. Vlastní texty zůstávají zachované a můžete je upravit níže.</p><div class="form-grid">${Object.entries({name:'Jméno',address:'Adresa',phone:'Telefon',email:'E-mail'}).map(([k,l])=>`<label class=field>${l}${input('contact.'+k,draft.contact[k])}</label>`).join('')}</div>${Object.entries(cols).map(([g,fields])=>`<details open><summary><label><input type=checkbox data-report-path="sections.${g}" ${draft.sections[g]?'checked':''}> ${names[g]}</label></summary><label class=field>Úvod pro klienta<textarea data-report-path="notes.${g}">${esc(draft.notes[g]||'')}</textarea></label>${draft.rows[g].map((r,i)=>`<details class=mini-card><summary><label><input type=checkbox data-report-path="rows.${g}.${i}.selected" ${r.selected?'checked':''}> ${esc(r.product)} · ${esc(r.company)}</label></summary><div class=form-grid>${Object.entries(fields).map(([k,l])=>g==='investments'&&k!=='note'?`<p>${l}: ${esc(r[k])}</p>`:`<label class=field>${l}${input('rows.'+g+'.'+i+'.'+k,r[k],['date','valueDate'].includes(k)?'date':k==='payment'?'payment':['value','initial'].includes(k)?'number':'text')}${k==='payment'?previousPaymentOption(g,r,i):''}</label>`).join('')}</div></details>`).join('')||'<p class=note>V této části zatím není evidovaná položka.</p>'}</details>`).join('')}<details open><summary><label><input type=checkbox data-report-path="sections.closing" ${draft.sections.closing?'checked':''}> Poděkování a dědický / krizový plán</label></summary><textarea data-report-path="closing" rows=5 style="width:100%">${esc(draft.closing)}</textarea><p class=note>Osobní odkaz vede na dotazník Majetek a plán. Odpovědi se po nahrání přiřadí podle odkazu ke klientovi.</p></details><div class=actions><button class=btn onclick="CrmCompleteReport.save()">Uložit nastavení</button><button class=btn onclick="CrmCompleteReport.preview()">Náhled / PDF</button><button class="btn primary" onclick="CrmCompleteReport.download()">Stáhnout HTML</button><button class="btn" onclick="CrmCompleteReport.prepareMail()">Připravit e-mail klientovi</button></div><p class=note>V náhledu zvolte Tisk / Uložit PDF. Jednotlivé části začínají na nové stránce, dlouhé seznamy mohou pokračovat na další. Připravený report nic neodesílá.</p>${history(c)}`);document.getElementById('completeReport').onclick=e=>{
+ function open(id){const c=findClient(id);if(!c)return;owner=c.id;draft=syncTone(c,load(c));crmExtraModal('completeReport','Export klientských dat · '+clientName(c),`<p class="note">Vyberte, co klient uvidí. Po uložení se upravená platba zapíše i do příslušné smlouvy. U penze se zůstatek a datum ocenění uloží k penzijnímu produktu. Ostatní úpravy platí pro tento přehled. Rodné číslo ani datum narození se nepřebírají. Chybějící údaje můžete doplnit, prázdná částka není nula.</p><label class=field>Oslovení v přehledu<select data-report-path="toneOverride"><option value="" ${!draft.toneOverride?'selected':''}>Podle karty klienta · ${c.communicationTone==='informal'?'tykání':'vykání'}</option><option value="informal" ${draft.toneOverride==='informal'?'selected':''}>Tykání</option><option value="formal" ${draft.toneOverride==='formal'?'selected':''}>Vykání</option></select></label><p class=note>Volba platí pro tento export i navazující dotazník. Vlastní texty zůstávají zachované a můžete je upravit níže.</p><div class="form-grid">${Object.entries({name:'Jméno',address:'Adresa',phone:'Telefon',email:'E-mail'}).map(([k,l])=>`<label class=field>${l}${input('contact.'+k,draft.contact[k])}</label>`).join('')}</div>${Object.entries(cols).map(([g,fields])=>`<details open><summary><label><input type=checkbox data-report-path="sections.${g}" ${draft.sections[g]?'checked':''}> ${names[g]}</label></summary><label class=field>Úvod pro klienta<textarea data-report-path="notes.${g}">${esc(draft.notes[g]||'')}</textarea></label>${draft.rows[g].map((r,i)=>`<details class=mini-card><summary><label><input type=checkbox data-report-path="rows.${g}.${i}.selected" ${r.selected?'checked':''}> ${esc(r.product)} · ${esc(r.company)}</label></summary><div class=form-grid>${Object.entries(fields).map(([k,l])=>g==='investments'&&k!=='note'?`<p>${l}: ${esc(r[k])}</p>`:`<label class=field>${l}${input('rows.'+g+'.'+i+'.'+k,r[k],['date','valueDate'].includes(k)?'date':k==='payment'?'payment':['value','initial'].includes(k)?'number':'text')}${k==='payment'?previousPaymentOption(g,r,i):''}</label>`).join('')}</div></details>`).join('')||'<p class=note>V této části zatím není evidovaná položka.</p>'}</details>`).join('')}<details open><summary><label><input type=checkbox data-report-path="sections.closing" ${draft.sections.closing?'checked':''}> Poděkování a dědický / krizový plán</label></summary><textarea data-report-path="closing" rows=5 style="width:100%">${esc(draft.closing)}</textarea><p class=note>Osobní odkaz vede na dotazník Majetek a plán. Odpovědi se po nahrání přiřadí podle odkazu ke klientovi.</p></details><div class=actions><button class=btn onclick="CrmCompleteReport.save()">Uložit nastavení</button><button class=btn onclick="CrmCompleteReport.preview()">Náhled / PDF</button><button class="btn primary" onclick="CrmCompleteReport.download()">Stáhnout HTML</button><button class="btn" onclick="CrmCompleteReport.prepareMail()">Připravit e-mail klientovi</button></div><p class=note>V náhledu zvolte Tisk / Uložit PDF. Jednotlivé části začínají na nové stránce, dlouhé seznamy mohou pokračovat na další. Připravený report nic neodesílá.</p>${history(c)}`);document.getElementById('completeReport').onclick=e=>{
    const button=e.target.closest('[data-payment-path]');
    if(!button)return;
    const field=document.querySelector('[data-report-path="'+button.dataset.paymentPath+'"]');
    field.value=button.dataset.paymentValue;edit({target:field});button.remove();
   };document.getElementById('completeReport').oninput=edit;document.getElementById('completeReport').onchange=edit;}
- function edit(e){const path=e.target.dataset.reportPath;if(!path||!draft)return;const parts=path.split('.');let target=draft;for(const part of parts.slice(0,-1))target=target[part];target[parts.at(-1)]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(path==='toneOverride'){syncTone(findClient(owner),draft);document.querySelectorAll('#completeReport textarea[data-report-path]').forEach(el=>{const k=el.dataset.reportPath;el.value=k==='closing'?draft.closing:draft.notes[k.split('.')[1]];});}if(parts[0]==='contact')draft.contactEdited=[...new Set([...(draft.contactEdited||[]),parts.at(-1)])];if(parts[0]==='rows'&&paymentGroup(parts[1])&&parts.at(-1)==='payment'){editPayment(parts[1],target,e.target);return;}if(parts[0]==='rows'&&parts.at(-1)!=='selected'){target._edited=[...new Set([...(target._edited||[]),parts.at(-1)])];}}
+ function edit(e){const path=e.target.dataset.reportPath;if(!path||!draft)return;const parts=path.split('.');let target=draft;for(const part of parts.slice(0,-1))target=target[part];target[parts.at(-1)]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(path==='toneOverride'){syncTone(findClient(owner),draft);document.querySelectorAll('#completeReport textarea[data-report-path]').forEach(el=>{const k=el.dataset.reportPath;el.value=k==='closing'?draft.closing:draft.notes[k.split('.')[1]];});}if(parts[0]==='contact')draft.contactEdited=[...new Set([...(draft.contactEdited||[]),parts.at(-1)])];if(parts[0]==='rows'&&parts[1]==='pensions'&&['value','valueDate'].includes(parts.at(-1))){
+  if(!pensionChanges.has(target.id))pensionChanges.set(target.id,new Set());
+  pensionChanges.get(target.id).add(parts.at(-1));return;
+ }if(parts[0]==='rows'&&paymentGroup(parts[1])&&parts.at(-1)==='payment'){editPayment(parts[1],target,e.target);return;}if(parts[0]==='rows'&&parts.at(-1)!=='selected'){target._edited=[...new Set([...(target._edited||[]),parts.at(-1)])];}}
  async function reportTicket(d){
   if(!d.sections.closing)return true;
   if(d.delivery?.expires>Date.now()+86400000)return true;
@@ -122,7 +150,10 @@ window.CrmCompleteReport=(()=>{
   catch{alert('Pro přímé předání dotazníku připojte ve Formulářích složku z Google Disku nebo vypněte závěrečnou stránku s dotazníkem.');return false;}
  }
  function familyLink(c,d){const fields={clientName:d.contact.name,email:d.contact.email,phone:d.contact.phone,address:d.contact.address};const ctx={fields,tone:tone(c,d),brand:clientManagementId(c)==='mantra'?'mantra':'fairlife'};let binary='';new TextEncoder().encode(JSON.stringify(ctx)).forEach(b=>binary+=String.fromCharCode(b));return 'https://filipsolar202-blip.github.io/filip-crm/assets/family-plan/dotaznik.html?v=2026.11.18-4#request='+encodeURIComponent(d.requestId)+'&context='+encodeURIComponent(btoa(binary))+(d.delivery?'&'+new URLSearchParams(d.delivery):'');}
- function save(){const c=findClient(owner);if(!c||!draft)return false;const before=copy(state);if(!applyPayments())return false;c.completeClientReport=copy(draft);
+ function save(){const c=findClient(owner);if(!c||!draft)return false;const before=copy(state);if(!applyPayments()||!applyPensionChanges(c)){state=before;return false;}c.completeClientReport=copy(draft);
+ for(const row of c.completeClientReport.rows.pensions){
+  if(pensionChanges.has(row.id))row._edited=(row._edited||[]).filter(k=>!pensionChanges.get(row.id).has(k));
+ }
  for(const group of ['contracts','loans'])for(const row of c.completeClientReport.rows[group]){
   const old=previousPayments.get(group+'|'+row.id);
   if(old==null)continue;
@@ -130,7 +161,13 @@ window.CrmCompleteReport=(()=>{
   if(!contract||paymentChanges.has(fieldKey(row.id,paymentField(contract,group))))continue;
   row.payment=old;row._edited=[...new Set([...(row._edited||[]),'payment'])];
  }
-c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.closing){c.clientForms||=[];if(!c.clientForms.some(r=>r.id===draft.requestId))c.clientForms.push({id:draft.requestId,formId:'family',source:'client-report',name:'Zájem o dědický a krizový plán',url:familyLink(c,draft),updatedAt:new Date().toISOString(),responses:[]});const request=c.clientForms.find(r=>r.id===draft.requestId);if(request?.source==='client-report'){request.url=familyLink(c,draft);request.updatedAt=new Date().toISOString();}}if(!persist()){state=before;return false;}for(const [key,change] of paymentChanges)paymentBaseline.set(key,change.value);paymentChanges.clear();saveToast('Přehled uložen');return true;}
+c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.closing){c.clientForms||=[];if(!c.clientForms.some(r=>r.id===draft.requestId))c.clientForms.push({id:draft.requestId,formId:'family',source:'client-report',name:'Zájem o dědický a krizový plán',url:familyLink(c,draft),updatedAt:new Date().toISOString(),responses:[]});const request=c.clientForms.find(r=>r.id===draft.requestId);if(request?.source==='client-report'){request.url=familyLink(c,draft);request.updatedAt=new Date().toISOString();}}if(!persist()){state=before;return false;}for(const [key,change] of paymentChanges)paymentBaseline.set(key,change.value);paymentChanges.clear();
+ for(const [id,fields] of pensionChanges){
+  const row=draft.rows.pensions.find(r=>r.id===id);
+  row._edited=(row._edited||[]).filter(k=>!fields.has(k));
+  for(const k of fields)pensionBaseline.get(id)[k]=row[k];
+ }
+ pensionChanges.clear();saveToast('Přehled uložen');return true;}
  // The exported HTML also uses this function when the client prints it later.
  function installFundPrintLayout(){
   const investment=document.querySelector('.complete-investments');
@@ -189,7 +226,7 @@ c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.clos
   if(d.sections.contracts)content+=section('contracts',table(['Smlouva','Společnost','Platba','Číslo smlouvy','Výročí'],d.rows.contracts.filter(r=>r.selected).map(r=>[r.product,r.company,money(r.payment),r.number,date(r.date)])));
   if(d.sections.loans)content+=section('loans',table(['Produkt / společnost','Počáteční výše','Sjednáno','Měsíční splátka / vklad','Den platby','Poznámka'],d.rows.loans.filter(r=>r.selected).map(r=>[r.product+' · '+r.company,money(r.initial),date(r.date),money(r.payment),r.day||'Neuvedeno',r.note])));
   if(d.sections.investments)content+=section('investments',inv+d.rows.investments.filter(r=>r.selected&&r.note).map(r=>`<p><b>${esc(r.product)}</b> · ${esc(r.note)}</p>`).join(''));
-  if(d.sections.pensions)content+=section('pensions',table(['Produkt','Společnost','Od kdy','Aktuální hodnota','Hodnota k datu','Poznámka'],d.rows.pensions.filter(r=>r.selected).map(r=>[r.product,r.company,date(r.date),money(r.value),date(r.valueDate),r.note]))+`<aside class=complete-cta><h3>${t('Jak může vypadat Váš státní důchod?','Jak může vypadat Tvůj státní důchod?')}</h3><p>V aplikaci IDA od ČSSZ si po přihlášení ${t('ověříte','ověříš')} evidované doby pojištění a orientační odhad důchodu. Konečná výše se stanoví až při jeho přiznání.</p><a href="https://eportal.cssz.cz/web/portal/-/sluzby/informativni-duchodova-aplikace" target="_blank" rel="noopener noreferrer">Otevřít IDA na ePortálu ČSSZ ↗</a></aside>`);
+  if(d.sections.pensions)content+=section('pensions',table(['Produkt','Společnost','Od kdy','Aktuální zůstatek','Zůstatek ke dni','Poznámka'],d.rows.pensions.filter(r=>r.selected).map(r=>[r.product,r.company,date(r.date),money(r.value),date(r.valueDate),r.note]))+`<aside class=complete-cta><h3>${t('Jak může vypadat Váš státní důchod?','Jak může vypadat Tvůj státní důchod?')}</h3><p>V aplikaci IDA od ČSSZ si po přihlášení ${t('ověříte','ověříš')} evidované doby pojištění a orientační odhad důchodu. Konečná výše se stanoví až při jeho přiznání.</p><a href="https://eportal.cssz.cz/web/portal/-/sluzby/informativni-duchodova-aplikace" target="_blank" rel="noopener noreferrer">Otevřít IDA na ePortálu ČSSZ ↗</a></aside>`);
   if(d.sections.closing)content+=`<section class=complete-cta><h2>${t('Aby se v tom vyznali i Vaši blízcí','Aby se v tom vyznali i Tvoji blízcí')}</h2><p>${esc(d.closing).replace(/\n/g,'<br>')}</p><a class=complete-button href="${esc(familyLink(c,d))}" target="_blank" rel="noopener noreferrer">Zajímá mě dědický a krizový plán</a><p class=note>Po vyplnění stačí kliknout na „Předat vyplněný dotazník poradci“.</p></section>`;
   return `<!doctype html><html lang=cs><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><title>Finanční přehled · ${esc(d.contact.name)}</title><style>${styles}\n${css()}</style></head><body><nav class=complete-tools><button onclick="window.print()">Tisk / Uložit PDF</button></nav><main class=complete-wrap>${content}<footer>${isMantra?'Mantra':'Filip Solár · FairLife'} · ${esc(clientSenderEmail(c))}<br>Údaje odpovídají evidenci k ${date(today())}. Pokud se něco změnilo, společně přehled upravíme.</footer></main>${d.sections.investments?scripts+'<script>('+installFundPrintLayout.toString()+')();</script>':''}</body></html>`;
  }
