@@ -45,6 +45,40 @@ const privateReport=await p.evaluate(()=>{state.investmentRecords=[{_providerCli
 const pendingOutput=await p.evaluate(()=>{state.investmentSnapshots.push({id:99,clientId:1,company:'Test',product:'Čekající test',isin:'TESTPENDING1',date:'2026-11-01',tradeDate:'2026-11-01',purchaseDate:'',current:50000,invested:50000,calculationVersion:2,manualAumOverride:true});const c=findClient(1),d=CrmCompleteReport.defaults(c),included=CrmCompleteReport.html(c,d);d.rows.investments.filter(r=>r.id.startsWith('pending|')).forEach(r=>r.selected=false);const excluded=CrmCompleteReport.html(c,d);state.investmentSnapshots.pop();return {included,excluded};});assert(pendingOutput.included.includes('Čekající test'));assert(!pendingOutput.excluded.includes('Čekající test'));
 const html=await p.evaluate(()=>{const c=findClient(1),d=CrmCompleteReport.defaults(c);d.rows.investments.find(x=>x.product==='VYLOUCENY_FOND').selected=false;d.rows.contracts[0].selected=false;return CrmCompleteReport.html(c,d);});assert(!html.includes('SECRET_ID'));assert(!html.includes('1982-08-19'));assert(!html.includes('VYLOUCENY_FOND'));assert(!html.includes('AUTO123'));
 const q=await ctx.newPage();q.on('pageerror',e=>errors.push('REPORT '+e.message));await q.setContent(html);assert.equal(await q.locator('.complete-page').count(),4);assert.match(await q.locator('[data-summary-group=total]').innerText(),/220/);await q.screenshot({path:'/private/tmp/complete-report.png',fullPage:true});await q.pdf({path:'/private/tmp/complete-report.pdf',printBackground:true});await q.setViewportSize({width:390,height:844});assert(await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+// Two additional owners, including the same fund and ISIN. Only selected products enter the household report.
+await p.evaluate(()=>{
+ state.clients.push({id:40,name:'Člen B',email:'private-b@example.invalid'},{id:41,name:'Člen C'});
+ state.investmentSnapshots.push({...state.investmentSnapshots[0],id:501,clientId:40,current:90000,invested:80000});
+ state.contracts.push({id:502,clientId:41,type:'DPS',product:'Penze C',pensionCurrent:120000});
+ state.contracts.push({id:503,clientId:40,type:'auto',product:'Vynechaná pojistka člena'});
+ state.investmentRecords.push({_providerClientId:40,Investor:'Člen B',Fond:'Test rodinné FKI',ISIN:'TESTFKI00001','Typ produktu':'FKI','Typ transakce':'Platba','Čistá investice':100000,'Aktuální hodnota investice':120000,fkiManualCurrent:120000,fkiValuationMode:'manual','Datum připsání platby':'2026-01-10','Datum emise':'2026-01-11'});
+ CrmCompleteReport.open(1);
+});
+for(const id of ['40','41']){
+ await p.locator('#reportHousehold select').selectOption(id);
+ await p.locator('[data-member-add]').click();
+}
+await p.locator('#reportHousehold details summary').first().click();
+await p.locator('[data-member="40"][data-row="503"]').uncheck();
+await p.evaluate(()=>CrmCompleteReport.save());
+const household=await p.evaluate(()=>{
+ const c=findClient(1),html=CrmCompleteReport.html(c,c.completeClientReport);
+ const doc=new DOMParser().parseFromString(html,'text/html');
+ return {totals:doc.querySelector('.household-summary tbody tr:last-child').textContent.replace(/\s/g,''),
+ hasOwner:doc.querySelector('.complete-investments').textContent.includes('Člen B'),
+ pens:doc.querySelector('.complete-pensions').textContent,private:html.includes('private-b@example.invalid')||html.includes('Vynechaná pojistka člena'),
+ links:[c.familyLinks.length,findClient(40).familyLinks[0].clientId,findClient(41).familyLinks[0].clientId]};
+});
+assert.match(household.totals,/610000Kč120000Kč120000Kč850000Kč/);
+await q.setContent(await p.evaluate(()=>{const c=findClient(1);return CrmCompleteReport.html(c,c.completeClientReport);}));
+await q.pdf({path:'/private/tmp/complete-report-household.pdf',printBackground:true});
+assert.equal(await q.locator('.household-summary tbody tr').count(),4);
+assert(household.hasOwner);assert.match(household.pens,/Penze C · Člen C/);assert(!household.private);assert.deepEqual(household.links,[2,1,1]);
+await p.evaluate(()=>CrmCompleteReport.open(1));
+assert.equal(await p.locator('#reportHousehold details').count(),2);
+await p.locator('#reportHousehold details summary').first().click();
+await p.locator('[data-member-remove="40"]').click();await p.evaluate(()=>CrmCompleteReport.save());
+assert.equal(await p.evaluate(()=>findClient(1).familyLinks.length),2);
 if(process.argv.includes('--report-only')){assert.deepEqual(errors,[]);console.log('PASS client report, contract payments, loan instalments and export');return;}
 await p.evaluate(()=>CrmForms.prepare('investments',1));await p.locator('[data-invest-document=identity]').check();const link=await p.locator('#formsLink').inputValue();await q.goto(link.replace('https://filipsolar202-blip.github.io/filip-crm','https://crm.test'));assert.equal(await q.locator('[data-field=clientName]').inputValue(),'Ukázková Jana');assert.equal(await q.locator('[data-document=identity]').count(),0);assert.equal(await q.locator('#clientHelp').evaluate(e=>e.open),false);
 const fields=await q.evaluate(()=>Object.fromEntries(InvestmentSchema.fields.map(f=>[f.id,f.options?f.options.at(-1)[0]:f.type==='number'?'0':f.type==='email'?'qa@example.invalid':f.type==='text'?'Test': 'Nevím'])));

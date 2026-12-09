@@ -13039,9 +13039,9 @@ function clientReportSelectionHtml(items,pensions,opts,pending=[]){
   return `<details class="card report-selection" id="reportSelection" data-items="${esc(encodeURIComponent(JSON.stringify(data)))}"><summary>Upravit zobrazení reportu</summary><div class="report-switches">${sectionOptions.filter(x=>x[2]).map(([id,label])=>`<label><input type="checkbox" data-pick-section="${id}" checked> ${esc(label)}</label>`).join('')}</div><p class="muted">Vyber majetek zahrnutý do součtů a detailů. Penzijní zůstatky jsou součástí AUM, nikoli grafu výnosnosti.${pending.length?' Čekající investice se zobrazují samostatně bez vlivu na součty a grafy.':''}</p>${groups.map(([id,label])=>`<fieldset><legend><label><input type="checkbox" data-pick-group="${id}" checked> ${esc(label)}</label></legend>${data.filter(x=>x.group===id).map(x=>`<label><input type="checkbox" data-pick-item="${esc(x.id)}" checked> ${esc(x.name)} · ${esc(x.company)} <b>${x.pending?'Čeká na připsání · sjednáno '+clientOutput_xMoney(x.plannedAmount):x.known?clientOutput_xMoney(x.current):'Hodnota neuvedena'}</b></label>`).join('')}</fieldset>`).join('')}</details>`;
 }
 
-function clientOutput_xReportHtml(c, opts = {}, note = '') {
-  const items = clientOutput_xClientInvestments(c).filter(x=>x.area==='FKI'?(opts.fki??opts.investments)!==false:opts.investments!==false).filter(x=>!Array.isArray(opts.onlyInvestmentKeys)||opts.onlyInvestmentKeys.includes([x.area,x.key||x.isin,x.company,x.product].join('|'))).map((x,i)=>({...x,reportId:'holding-'+i})),
-    pending=opts.pending===false?[]:clientOutput_xPendingInvestments(c).filter(x=>x.area==='FKI'?(opts.fki??opts.investments)!==false:opts.investments!==false).filter(x=>!Array.isArray(opts.onlyPendingKeys)||opts.onlyPendingKeys.includes(x.kind+'|'+x.id)).map((x,i)=>({...x,reportId:'pending-'+i})),
+function clientOutput_xReportHtml(c, opts = {}, note = '', portfolio = null) {
+  const items = (portfolio?.holdings ?? clientOutput_xClientInvestments(c)).filter(x=>x.area==='FKI'?(opts.fki??opts.investments)!==false:opts.investments!==false).filter(x=>!Array.isArray(opts.onlyInvestmentKeys)||opts.onlyInvestmentKeys.includes([x.area,x.key||x.isin,x.company,x.product].join('|'))).map((x,i)=>({...x,reportId:'holding-'+i})),
+    pending=opts.pending===false?[]:(portfolio?.pending ?? clientOutput_xPendingInvestments(c)).filter(x=>x.area==='FKI'?(opts.fki??opts.investments)!==false:opts.investments!==false).filter(x=>!Array.isArray(opts.onlyPendingKeys)||opts.onlyPendingKeys.includes(x.kind+'|'+x.id)).map((x,i)=>({...x,reportId:'pending-'+i})),
     pensions=opts.pensions?clientOutput_xPensions(c):[],
     insurance = clientOutput_xContracts(c, 'insurance'),
     loans = clientOutput_xContracts(c, 'loans'),
@@ -16328,7 +16328,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'DPS v klientském přehledu se zůstatkem v sekci Penze.';
+const VERSION_NOTE = 'Společný přehled domácnosti s výběrem produktů a součtem majetku.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';
