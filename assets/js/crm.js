@@ -6990,7 +6990,7 @@ function openContractModal(clientId = null, id = null) {
   setVal('sProduct', s.product || '');
   setVal('sNumber', s.number || '');
   setVal('sAnniv', s.anniv || '');
-  setVal('sAmount', s.amount || '');
+  setVal('sAmount', s.amount ?? '');
   setVal('sCaseVolume', s.caseVolume ?? '');
   setVal('sRate', s.rate || '');
   setVal('sCreateDeal', s.createDeal === 'yes' || s.fromDealId ? 'yes' : 'no');
@@ -16328,7 +16328,7 @@ var syncCrmFkiDealsToRecords = fkiSync_syncCrmFkiDealsToRecords,
   defaultFundExpectedRate = fundPerformance_defaultFundExpectedRate,
   completeDashboardItem = completeDashboardTask;
 const VERSION = (document.currentScript?.src && new URL(document.currentScript.src).searchParams.get('v')) || '2026.12.03-1';
-const VERSION_NOTE = 'Automatické načtení aktuálních dat z Macu a uchování rozdílné místní kopie.';
+const VERSION_NOTE = 'Platby z klientského přehledu se při uložení zapisují do smluv.';
 const STORE = 'filip_crm_main_v1';
 const DISK_STORAGE_URL = 'http://127.0.0.1:48730';
 const GOOGLE_SYNC_APP = 'filip_crm';

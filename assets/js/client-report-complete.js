@@ -1,4 +1,4 @@
-/* Client report projection: edits never change contracts or investment records. */
+/* Contract payments are shared with the client report. Other report edits are local to the report. */
 window.CrmCompleteReport=(()=>{
  const same=(a,b)=>String(a)===String(b),copy=x=>structuredClone(x);
  let draft=null,owner=null,mailDraft=null;
@@ -9,20 +9,112 @@ window.CrmCompleteReport=(()=>{
  const tone=(c,d)=>d.toneOverride||c.communicationTone||'formal';
  const informal=text=>text.replaceAll('Vaší situací','Tvou situací').replaceAll('Vašich cílech','Tvých cílech').replaceAll('Vás zajímá','Tě zajímá').replaceAll('Vaši blízcí','Tvoji blízcí').replaceAll('kdybyste jim nemohli vše vysvětlit sami','kdybys jim nemohl/a vše vysvětlit osobně').replaceAll('Vám to dává','Ti to dává').replaceAll('vyplňte krátký','vyplň krátký').replaceAll('mi pošlete zpět','mi pošli zpět').replaceAll('Nezavazuje Vás','Nezavazuje Tě');
  function syncTone(c,d){const base=defaults(c),isInformal=tone(c,d)==='informal';for(const g of Object.keys(base.notes)){if(d.notes[g]===base.notes[g]||d.notes[g]===informal(base.notes[g]))d.notes[g]=isInformal?informal(base.notes[g]):base.notes[g];}if(d.closing===base.closing||d.closing===informal(base.closing))d.closing=isInformal?informal(base.closing):base.closing;return d;}
+ function paymentText(value){
+  const original=String(value??'').trim();
+  const number=original.replace(/\s*(?:Kč|CZK)$/i,'').replace(/[\s\u00a0\u202f]/g,'').replace(',','.');
+  return /^\d+(?:\.\d+)?$/.test(number)?number:original;
+ }
  function defaults(c){
   const contracts=clientServiceContracts(c.id);
   return {version:1,toneOverride:'',requestId:crypto.randomUUID(),contact:{name:clientName(c),address:c.address||'',phone:c.phone||'',email:c.email||''},sections:Object.fromEntries(Object.keys(names).map(k=>[k,true])),rows:{
-   contracts:contracts.map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',number:s.number||'',date:s.anniv||'',payment:s.amount??''})),
-   loans:contracts.filter(s=>clientOutput_xContracts(c,'loans').some(x=>same(x.id,s.id))||/staveb/.test(norm([s.type,s.product].join(' ')))).map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',initial:s.initialAmount??s.originalAmount??s.principal??s.volume??'',date:s.startDate||s.dealDate||'',payment:s.monthlyPayment??s.payment??s.amount??'',day:s.paymentDay||'',note:''})),
+   contracts:contracts.map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',number:s.number||'',date:s.anniv||'',payment:paymentText(s.amount)})),
+   loans:contracts.filter(s=>clientOutput_xContracts(c,'loans').some(x=>same(x.id,s.id))||/staveb/.test(norm([s.type,s.product].join(' ')))).map(s=>({id:String(s.id),selected:true,product:s.product||s.type||'',company:s.company||'',initial:s.initialAmount??s.originalAmount??s.principal??s.volume??'',date:s.startDate||s.dealDate||'',payment:paymentText(s.monthlyPayment??s.payment??s.amount),day:s.paymentDay||'',note:''})),
    investments:clientOutput_xClientInvestments(c).map(x=>({id:key(x),selected:true,product:x.product,company:x.company,note:''})).concat(clientOutput_xPendingInvestments(c).map(x=>({id:'pending|'+x.kind+'|'+x.id,selected:true,product:x.product+' · čeká na připsání',company:x.company,note:''}))),
    pensions:clientOutput_xPensions(c).map(x=>({id:x.kind+'-'+x.id,selected:true,product:x.product,company:x.company,date:x.source.startDate||x.source.dealDate||(x.kind==='deal'?x.date:'')||'',value:pensionCurrentValue(x.source,x.kind)??'',valueDate:x.source.pensionValueDate||x.source.valueDate||'',note:''}))
   },notes:{contracts:'Přehled sjednaných služeb pomáhá hlídat výročí a udržovat smlouvy v souladu s Vaší situací.',loans:'Na jednom místě vidíme pravidelné splátky a můžeme včas plánovat další financování.',investments:'Společně sledujeme, jak peníze pracují na Vašich cílech. Výběry jsou v přehledu oddělené od výnosu.',pensions:'Dlouhodobá rezerva může doplnit budoucí státní důchod.'},closing:'Děkuji za důvěru a dosavadní spolupráci. Společně majetek budujeme a chráníme. Možná Vás zajímá i to, zda by se v něm Vaši blízcí vyznali, kdybyste jim nemohli vše vysvětlit sami. Dědický a krizový plán pomůže ujasnit, co rodina potřebuje vědět a co připravit. Pokud Vám to dává smysl, vyplňte krátký dotazník. Odpovědi mi pošlete zpět a na další schůzce je společně projdeme. Nezavazuje Vás to k žádné službě.'};
  }
- function load(c){const fresh=defaults(c),old=c.completeClientReport;if(!old)return fresh;for(const group of Object.keys(fresh.rows))fresh.rows[group]=fresh.rows[group].map(row=>(()=>{const saved=old.rows?.[group]?.find(x=>x.id===row.id);if(!saved)return row;return {...row,selected:saved.selected,note:saved.note||'',_edited:saved._edited||[],...Object.fromEntries((saved._edited||[]).map(k=>[k,saved[k]]))};})());return {...fresh,...old,rows:fresh.rows,contact:{...fresh.contact,...Object.fromEntries((old.contactEdited||[]).map(k=>[k,old.contact?.[k]??fresh.contact[k]]))},sections:{...fresh.sections,...old.sections},notes:{...fresh.notes,...old.notes}};}
+ const paymentGroup=g=>g==='contracts'||g==='loans';
+ function paymentField(contract,group){
+  if(group==='loans'){
+   if(contract.monthlyPayment!=null)return 'monthlyPayment';
+   if(contract.payment!=null)return 'payment';
+  }
+  return 'amount';
+ }
+ let paymentBaseline=new Map(),paymentChanges=new Map(),previousPayments=new Map();
+ function fieldKey(id,field){return JSON.stringify([String(id),field]);}
+ function load(c){
+  const fresh=defaults(c),old=c.completeClientReport;
+  paymentBaseline=new Map();paymentChanges=new Map();previousPayments=new Map();
+  for(const contract of clientServiceContracts(c.id)){
+   for(const g of ['contracts','loans']){
+    const field=paymentField(contract,g);
+    paymentBaseline.set(fieldKey(contract.id,field),String(contract[field]??''));
+   }
+  }
+  if(!old)return fresh;
+  for(const [group,rows] of Object.entries(fresh.rows)){
+   for(const row of rows){
+    const saved=old.rows?.[group]?.find(x=>same(x.id,row.id));
+    if(!saved)continue;
+    row.selected=saved.selected;
+    row.note=saved.note||'';
+    row._edited=(saved._edited||[]).filter(k=>!(paymentGroup(group)&&k==='payment'));
+    for(const k of row._edited)row[k]=saved[k];
+    if(paymentGroup(group)&&saved._edited?.includes('payment')&&row.payment!==''&&String(saved.payment??'').trim()!==''&&paymentText(saved.payment)!==paymentText(row.payment)){
+     previousPayments.set(group+'|'+row.id,saved.payment);
+    }
+    if(paymentGroup(group)&&row.payment===''&&saved._edited?.includes('payment')&&String(saved.payment??'').trim()!==''){
+     const contract=state.contracts.find(x=>same(x.clientId,c.id)&&same(x.id,row.id));
+     rememberPayment(contract,group,saved.payment);
+    }
+   }
+  }
+  for(const group of ['contracts','loans'])for(const row of fresh.rows[group]){
+   const contract=state.contracts.find(x=>same(x.clientId,c.id)&&same(x.id,row.id));
+   const change=paymentChanges.get(fieldKey(row.id,paymentField(contract,group)));
+   if(change)row.payment=change.value;
+  }
+  return {...fresh,...old,rows:fresh.rows,contact:{...fresh.contact,...Object.fromEntries((old.contactEdited||[]).map(k=>[k,old.contact?.[k]??fresh.contact[k]]))},sections:{...fresh.sections,...old.sections},notes:{...fresh.notes,...old.notes}};
+ }
+ function rememberPayment(contract,group,value){
+  const field=paymentField(contract,group);
+  paymentChanges.set(fieldKey(contract.id,field),{id:contract.id,field,value:paymentText(value)});
+ }
+ function previousPaymentOption(group,row,index){
+  const value=previousPayments.get(group+'|'+row.id);
+  if(value==null)return '';
+  return `<button type="button" class="btn slim" data-payment-path="rows.${group}.${index}.payment" data-payment-value="${esc(value)}">Použít částku z dřívějšího přehledu · ${esc(money(value))}</button>`;
+ }
+ function editPayment(group,row,input){
+  const contract=state.contracts.find(x=>same(x.clientId,owner)&&same(x.id,row.id));
+  if(!contract)return;
+  rememberPayment(contract,group,input.value);
+  previousPayments.delete(group+'|'+row.id);
+  for(const other of ['loans','contracts']){
+   if(other===group||paymentField(contract,other)!==paymentField(contract,group))continue;
+   const index=draft.rows[other].findIndex(x=>same(x.id,row.id));
+   if(index<0)continue;
+   previousPayments.delete(other+'|'+row.id);
+   draft.rows[other][index].payment=input.value;
+   const el=document.querySelector('[data-report-path="rows.'+other+'.'+index+'.payment"]');
+   if(el)el.value=input.value;
+  }
+ }
+ function applyPayments(){
+  const updates=[];
+  for(const [key,{id,field,value}] of paymentChanges){
+   const contract=state.contracts.find(x=>same(x.clientId,owner)&&same(x.id,id));
+   if(!contract||(String(contract[field]??'')!==paymentBaseline.get(key)&&String(contract[field]??'')!==value)){
+    alert('Smlouva se od otevření přehledu změnila. Otevři přehled znovu a zkontroluj platbu.');return false;
+   }
+   if(value.trim()!==''&&(!Number.isFinite(Number(value))||Number(value)<0)){
+    alert('Platbu zadej jako nezápornou částku v Kč.');return false;
+   }
+   updates.push({contract,field,value});
+  }
+  for(const {contract,field,value} of updates)contract[field]=value;
+  return true;
+ }
  const cols={contracts:{product:'Smlouva',company:'Společnost',payment:'Platba (Kč)',number:'Číslo smlouvy',date:'Výročí'},loans:{product:'Produkt',company:'Společnost',initial:'Počáteční výše (Kč)',date:'Datum sjednání',payment:'Měsíční splátka / vklad (Kč)',day:'Den platby',note:'Co služba řeší / poznámka'},investments:{product:'Fond',company:'Společnost',note:'Poznámka pro klienta'},pensions:{product:'Produkt / strategie',company:'Společnost',date:'Od kdy',value:'Aktuální hodnota (Kč)',valueDate:'Hodnota k datu',note:'Poznámka'}};
- function input(path,v,type='text'){return `<input data-report-path="${esc(path)}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(v??'')}">`;}
- function open(id){const c=findClient(id);if(!c)return;owner=c.id;draft=syncTone(c,load(c));crmExtraModal('completeReport','Export klientských dat · '+clientName(c),`<p class="note">Vyberte, co klient uvidí. Úpravy níže platí pro tento přehled; nemění evidenci smluv. Rodné číslo ani datum narození se nepřebírají. Chybějící údaje můžete doplnit, prázdná částka není nula.</p><label class=field>Oslovení v přehledu<select data-report-path="toneOverride"><option value="" ${!draft.toneOverride?'selected':''}>Podle karty klienta · ${c.communicationTone==='informal'?'tykání':'vykání'}</option><option value="informal" ${draft.toneOverride==='informal'?'selected':''}>Tykání</option><option value="formal" ${draft.toneOverride==='formal'?'selected':''}>Vykání</option></select></label><p class=note>Volba platí pro tento export i navazující dotazník. Vlastní texty zůstávají zachované a můžete je upravit níže.</p><div class="form-grid">${Object.entries({name:'Jméno',address:'Adresa',phone:'Telefon',email:'E-mail'}).map(([k,l])=>`<label class=field>${l}${input('contact.'+k,draft.contact[k])}</label>`).join('')}</div>${Object.entries(cols).map(([g,fields])=>`<details open><summary><label><input type=checkbox data-report-path="sections.${g}" ${draft.sections[g]?'checked':''}> ${names[g]}</label></summary><label class=field>Úvod pro klienta<textarea data-report-path="notes.${g}">${esc(draft.notes[g]||'')}</textarea></label>${draft.rows[g].map((r,i)=>`<details class=mini-card><summary><label><input type=checkbox data-report-path="rows.${g}.${i}.selected" ${r.selected?'checked':''}> ${esc(r.product)} · ${esc(r.company)}</label></summary><div class=form-grid>${Object.entries(fields).map(([k,l])=>g==='investments'&&k!=='note'?`<p>${l}: ${esc(r[k])}</p>`:`<label class=field>${l}${input('rows.'+g+'.'+i+'.'+k,r[k],['date','valueDate'].includes(k)?'date':['value','initial','payment'].includes(k)?'number':'text')}</label>`).join('')}</div></details>`).join('')||'<p class=note>V této části zatím není evidovaná položka.</p>'}</details>`).join('')}<details open><summary><label><input type=checkbox data-report-path="sections.closing" ${draft.sections.closing?'checked':''}> Poděkování a dědický / krizový plán</label></summary><textarea data-report-path="closing" rows=5 style="width:100%">${esc(draft.closing)}</textarea><p class=note>Osobní odkaz vede na dotazník Majetek a plán. Odpovědi se po nahrání přiřadí podle odkazu ke klientovi.</p></details><div class=actions><button class=btn onclick="CrmCompleteReport.save()">Uložit nastavení</button><button class=btn onclick="CrmCompleteReport.preview()">Náhled / PDF</button><button class="btn primary" onclick="CrmCompleteReport.download()">Stáhnout HTML</button><button class="btn" onclick="CrmCompleteReport.prepareMail()">Připravit e-mail klientovi</button></div><p class=note>V náhledu zvolte Tisk / Uložit PDF. Jednotlivé části začínají na nové stránce, dlouhé seznamy mohou pokračovat na další. Připravený report nic neodesílá.</p>${history(c)}`);document.getElementById('completeReport').oninput=edit;document.getElementById('completeReport').onchange=edit;}
- function edit(e){const path=e.target.dataset.reportPath;if(!path||!draft)return;const parts=path.split('.');let target=draft;for(const part of parts.slice(0,-1))target=target[part];target[parts.at(-1)]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(path==='toneOverride'){syncTone(findClient(owner),draft);document.querySelectorAll('#completeReport textarea[data-report-path]').forEach(el=>{const k=el.dataset.reportPath;el.value=k==='closing'?draft.closing:draft.notes[k.split('.')[1]];});}if(parts[0]==='contact')draft.contactEdited=[...new Set([...(draft.contactEdited||[]),parts.at(-1)])];if(parts[0]==='rows'&&parts.at(-1)!=='selected'){target._edited=[...new Set([...(target._edited||[]),parts.at(-1)])];}}
+ function input(path,v,type='text'){return `<input data-report-path="${esc(path)}" type="${type==='payment'?'text':type}" ${type==='payment'?'inputmode="decimal"':''} ${type==='number'?'step="any"':''} value="${esc(v??'')}">`;}
+ function open(id){const c=findClient(id);if(!c)return;owner=c.id;draft=syncTone(c,load(c));crmExtraModal('completeReport','Export klientských dat · '+clientName(c),`<p class="note">Vyberte, co klient uvidí. Po uložení se upravená platba zapíše i do příslušné smlouvy. Ostatní úpravy platí pro tento přehled. Rodné číslo ani datum narození se nepřebírají. Chybějící údaje můžete doplnit, prázdná částka není nula.</p><label class=field>Oslovení v přehledu<select data-report-path="toneOverride"><option value="" ${!draft.toneOverride?'selected':''}>Podle karty klienta · ${c.communicationTone==='informal'?'tykání':'vykání'}</option><option value="informal" ${draft.toneOverride==='informal'?'selected':''}>Tykání</option><option value="formal" ${draft.toneOverride==='formal'?'selected':''}>Vykání</option></select></label><p class=note>Volba platí pro tento export i navazující dotazník. Vlastní texty zůstávají zachované a můžete je upravit níže.</p><div class="form-grid">${Object.entries({name:'Jméno',address:'Adresa',phone:'Telefon',email:'E-mail'}).map(([k,l])=>`<label class=field>${l}${input('contact.'+k,draft.contact[k])}</label>`).join('')}</div>${Object.entries(cols).map(([g,fields])=>`<details open><summary><label><input type=checkbox data-report-path="sections.${g}" ${draft.sections[g]?'checked':''}> ${names[g]}</label></summary><label class=field>Úvod pro klienta<textarea data-report-path="notes.${g}">${esc(draft.notes[g]||'')}</textarea></label>${draft.rows[g].map((r,i)=>`<details class=mini-card><summary><label><input type=checkbox data-report-path="rows.${g}.${i}.selected" ${r.selected?'checked':''}> ${esc(r.product)} · ${esc(r.company)}</label></summary><div class=form-grid>${Object.entries(fields).map(([k,l])=>g==='investments'&&k!=='note'?`<p>${l}: ${esc(r[k])}</p>`:`<label class=field>${l}${input('rows.'+g+'.'+i+'.'+k,r[k],['date','valueDate'].includes(k)?'date':k==='payment'?'payment':['value','initial'].includes(k)?'number':'text')}${k==='payment'?previousPaymentOption(g,r,i):''}</label>`).join('')}</div></details>`).join('')||'<p class=note>V této části zatím není evidovaná položka.</p>'}</details>`).join('')}<details open><summary><label><input type=checkbox data-report-path="sections.closing" ${draft.sections.closing?'checked':''}> Poděkování a dědický / krizový plán</label></summary><textarea data-report-path="closing" rows=5 style="width:100%">${esc(draft.closing)}</textarea><p class=note>Osobní odkaz vede na dotazník Majetek a plán. Odpovědi se po nahrání přiřadí podle odkazu ke klientovi.</p></details><div class=actions><button class=btn onclick="CrmCompleteReport.save()">Uložit nastavení</button><button class=btn onclick="CrmCompleteReport.preview()">Náhled / PDF</button><button class="btn primary" onclick="CrmCompleteReport.download()">Stáhnout HTML</button><button class="btn" onclick="CrmCompleteReport.prepareMail()">Připravit e-mail klientovi</button></div><p class=note>V náhledu zvolte Tisk / Uložit PDF. Jednotlivé části začínají na nové stránce, dlouhé seznamy mohou pokračovat na další. Připravený report nic neodesílá.</p>${history(c)}`);document.getElementById('completeReport').onclick=e=>{
+   const button=e.target.closest('[data-payment-path]');
+   if(!button)return;
+   const field=document.querySelector('[data-report-path="'+button.dataset.paymentPath+'"]');
+   field.value=button.dataset.paymentValue;edit({target:field});button.remove();
+  };document.getElementById('completeReport').oninput=edit;document.getElementById('completeReport').onchange=edit;}
+ function edit(e){const path=e.target.dataset.reportPath;if(!path||!draft)return;const parts=path.split('.');let target=draft;for(const part of parts.slice(0,-1))target=target[part];target[parts.at(-1)]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(path==='toneOverride'){syncTone(findClient(owner),draft);document.querySelectorAll('#completeReport textarea[data-report-path]').forEach(el=>{const k=el.dataset.reportPath;el.value=k==='closing'?draft.closing:draft.notes[k.split('.')[1]];});}if(parts[0]==='contact')draft.contactEdited=[...new Set([...(draft.contactEdited||[]),parts.at(-1)])];if(parts[0]==='rows'&&paymentGroup(parts[1])&&parts.at(-1)==='payment'){editPayment(parts[1],target,e.target);return;}if(parts[0]==='rows'&&parts.at(-1)!=='selected'){target._edited=[...new Set([...(target._edited||[]),parts.at(-1)])];}}
  async function reportTicket(d){
   if(!d.sections.closing)return true;
   if(d.delivery?.expires>Date.now()+86400000)return true;
@@ -30,7 +122,15 @@ window.CrmCompleteReport=(()=>{
   catch{alert('Pro přímé předání dotazníku připojte ve Formulářích složku z Google Disku nebo vypněte závěrečnou stránku s dotazníkem.');return false;}
  }
  function familyLink(c,d){const fields={clientName:d.contact.name,email:d.contact.email,phone:d.contact.phone,address:d.contact.address};const ctx={fields,tone:tone(c,d),brand:clientManagementId(c)==='mantra'?'mantra':'fairlife'};let binary='';new TextEncoder().encode(JSON.stringify(ctx)).forEach(b=>binary+=String.fromCharCode(b));return 'https://filipsolar202-blip.github.io/filip-crm/assets/family-plan/dotaznik.html?v=2026.11.18-4#request='+encodeURIComponent(d.requestId)+'&context='+encodeURIComponent(btoa(binary))+(d.delivery?'&'+new URLSearchParams(d.delivery):'');}
- function save(){const c=findClient(owner);if(!c||!draft)return false;const before=copy(state);c.completeClientReport=copy(draft);c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.closing){c.clientForms||=[];if(!c.clientForms.some(r=>r.id===draft.requestId))c.clientForms.push({id:draft.requestId,formId:'family',source:'client-report',name:'Zájem o dědický a krizový plán',url:familyLink(c,draft),updatedAt:new Date().toISOString(),responses:[]});const request=c.clientForms.find(r=>r.id===draft.requestId);if(request?.source==='client-report'){request.url=familyLink(c,draft);request.updatedAt=new Date().toISOString();}}if(!persist()){state=before;return false;}saveToast('Nastavení reportu uloženo');return true;}
+ function save(){const c=findClient(owner);if(!c||!draft)return false;const before=copy(state);if(!applyPayments())return false;c.completeClientReport=copy(draft);
+ for(const group of ['contracts','loans'])for(const row of c.completeClientReport.rows[group]){
+  const old=previousPayments.get(group+'|'+row.id);
+  if(old==null)continue;
+  const contract=state.contracts.find(x=>same(x.clientId,owner)&&same(x.id,row.id));
+  if(!contract||paymentChanges.has(fieldKey(row.id,paymentField(contract,group))))continue;
+  row.payment=old;row._edited=[...new Set([...(row._edited||[]),'payment'])];
+ }
+c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.closing){c.clientForms||=[];if(!c.clientForms.some(r=>r.id===draft.requestId))c.clientForms.push({id:draft.requestId,formId:'family',source:'client-report',name:'Zájem o dědický a krizový plán',url:familyLink(c,draft),updatedAt:new Date().toISOString(),responses:[]});const request=c.clientForms.find(r=>r.id===draft.requestId);if(request?.source==='client-report'){request.url=familyLink(c,draft);request.updatedAt=new Date().toISOString();}}if(!persist()){state=before;return false;}for(const [key,change] of paymentChanges)paymentBaseline.set(key,change.value);paymentChanges.clear();saveToast('Přehled uložen');return true;}
  // The exported HTML also uses this function when the client prints it later.
  function installFundPrintLayout(){
   const investment=document.querySelector('.complete-investments');
