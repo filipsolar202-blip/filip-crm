@@ -7,30 +7,58 @@ const MobileDrive = (() => {
   const prefix='FILIP-CRM-mobil-';
   let token='',base=null,archive=null,archiveId='',ready=false,busy=false,db=null,desktopBusy=false;
   let queue=Promise.resolve(),generation=0;
+  let connecting=false, expiresAt=0, chooseAccount=false;
   const gate=()=>document.getElementById('mobileDriveGate');
   function status(msg){const el=document.getElementById('mobileDriveStatus');if(el)el.textContent=msg;}
   function setup(){
-    if(!mobile)return;
+    if(!mobile||gate())return;
     document.getElementById('macOnlyStorage').hidden=true;
     document.body.insertAdjacentHTML('afterbegin','<section id="mobileDriveGate" role="dialog" style="position:fixed;inset:0;z-index:2147483646;background:white;padding:2rem;color:#153a55"><h2>FILIP CRM na iPhonu</h2><p>Otevři svou soukromou zálohu a ulož změny na Google Disk.</p><button class="btn primary" id="mobileConnect">Připojit Google Disk</button><p id="mobileDriveStatus" role="status"></p></section>');
-    document.getElementById('mobileConnect').onclick=connect;
-    const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';document.head.appendChild(script);
-
+    const button=document.getElementById('mobileConnect');
+    button.disabled=true;
+    function loadLogin(){
+      if(window.google?.accounts?.oauth2){button.disabled=false;button.onclick=connect;return;}
+      button.disabled=true;
+      const script=document.createElement('script');
+      script.src='https://accounts.google.com/gsi/client';
+      script.onload=()=>{button.disabled=false;button.onclick=connect;};
+      script.onerror=()=>{script.remove();status('Google se nepodařilo načíst. Zkontroluj připojení a zkus to znovu.');button.disabled=false;button.onclick=loadLogin;};
+      document.head.appendChild(script);
+    }
+    loadLogin();
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready)refresh().catch(e=>status(e.message));});
     setInterval(()=>{if(ready&&!document.hidden)refresh().catch(e=>status(e.message));},60000);
   }
-  function connect(){
-
-    if(!window.google?.accounts?.oauth2)return status('Přihlášení Google se načítá. Zkus tlačítko znovu.');
-    google.accounts.oauth2.initTokenClient({client_id:'416837933224-ucmiskrd4c4q2901m64m5vpin7d8a7qd.apps.googleusercontent.com',
-      scope:'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file',include_granted_scopes:false,
-      error_callback:()=>status('Přihlášení se nedokončilo. Zkus to znovu.'),
-      callback:async r=>{try{if(!r.access_token)throw Error('Google přístup nepotvrdil.');token=r.access_token;await refresh();}
-      catch(e){status(e.message);}}}).requestAccessToken();
+  function clearLogin(){
+    token='';expiresAt=0;
+    document.getElementById('mobileConnect').textContent='Připojit Google Disk';
+  }
+  async function connect(){
+    const button=document.getElementById('mobileConnect');
+    if(connecting||busy)return;
+    connecting=true;button.disabled=true;
+    try{
+      if(!token||Date.now()>=expiresAt){
+        const result=await new Promise((resolve,reject)=>{
+          google.accounts.oauth2.initTokenClient({
+            client_id:'416837933224-ucmiskrd4c4q2901m64m5vpin7d8a7qd.apps.googleusercontent.com',
+            scope:'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file',
+            include_granted_scopes:false, callback:resolve,
+            error_callback:()=>reject(Error('Přihlášení se nedokončilo. Zkus to znovu.'))
+          }).requestAccessToken({prompt:chooseAccount?'select_account':''});
+        });
+        if(!result.access_token)throw Error('Google přístup nepotvrdil.');
+        chooseAccount=false;token=result.access_token;expiresAt=Date.now()+Number(result.expires_in)*1000;
+      }
+      status('Načítám aktuální data z Disku…');
+      await refresh();
+    }catch(e){status(e.message);}
+    finally{connecting=false;button.disabled=false;}
   }
   async function request(url,options={}){
     const res=await fetch(url,{...options,cache:'no-store',headers:{Authorization:'Bearer '+token,...options.headers}});
     if(!res.ok){
+      if(res.status===401){clearLogin();throw Error('Platnost připojení vypršela. Klepni na Připojit Google Disk.');}
       const error=await res.json().catch(()=>({}));
       if(error.error?.errors?.some(x=>x.reason==='accessNotConfigured'))throw Error('Pro propojení CRM je třeba povolit Google Drive API v projektu stávajícího přihlášení Google.');
       throw Error('Google Disk: '+res.status+'. Zkontroluj připojení a účet Google. Změny uložené v telefonu zůstanou ve frontě.');
@@ -82,12 +110,12 @@ const MobileDrive = (() => {
     try{
       if(!validFolder()){
         const matches=await list("mimeType = 'application/vnd.google-apps.folder' and name = 'FILIP CRM – automatické zálohy'");
-        if(matches.length!==1)throw Error('Vyber účet, ve kterém máš soukromou složku záloh FILIP CRM.');
+        if(matches.length!==1){chooseAccount=true;clearLogin();throw Error('Vyber účet, ve kterém máš soukromou složku záloh FILIP CRM.');}
         folder=matches[0].id;
       }
       const snapshots=await list("'"+folder+"' in parents and name contains 'FILIP-CRM-'");
       const newest=snapshots.filter(x=>/^FILIP-CRM-\d{8}-\d{6}-[a-f0-9]{12}\.zip$/.test(x.name)).sort((a,b)=>b.name.localeCompare(a.name))[0];
-      if(!newest)throw Error('Soukromá záloha se v tomto účtu nenašla.');
+      if(!newest){chooseAccount=true;clearLogin();throw Error('Soukromá záloha se v tomto účtu nenašla. Připoj účet se zálohou.');}
       if(archiveId!==newest.id){
         const bin=await (await request(api+'/files/'+newest.id+'?alt=media')).arrayBuffer();
         archive=XLSX.CFB.read(new Uint8Array(bin),{type:'array'});archiveId=newest.id;
@@ -127,7 +155,7 @@ const MobileDrive = (() => {
       if(gate().getAttribute('role')==='dialog'){
         gate().removeAttribute('role');gate().style.cssText='position:sticky;top:0;z-index:100;background:#eaf5fa;padding:.4rem;color:#153a55';
         gate().querySelector('h2').remove();gate().querySelector('p').remove();
-        document.getElementById('mobileConnect').textContent='Připojení Google';
+        document.getElementById('mobileConnect').textContent='Aktualizovat data';
       }
       status(conflicts.length?'Ke kontrole na Macu · '+conflicts[0]:'Google Disk · změny odeslané · záloha Macu '+newest.name.slice(10,18)+' '+newest.name.slice(19,21)+':'+newest.name.slice(21,23));
     }finally{busy=false;}
