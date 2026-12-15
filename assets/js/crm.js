@@ -3968,11 +3968,19 @@ function caseDrop(event,stage) {
   if(id&&caseStages().includes(stage))updateOpportunityStatus(id,stage);
 }
 function caseProductStyle(category) {
+  const iconSvg = shapes => `<svg width="16" height="14" viewBox="0 0 24 20" fill="none" style="vertical-align:-2px" focusable="false">${shapes}</svg>`;
+  switch (norm(category)) {
+    case 'auto':
+      return [iconSvg('<path fill="currentColor" d="M2 12l1-4 4-1 3-4h6l4 5 2 1v6h-3a4 4 0 0 0-8 0H9a4 4 0 0 0-7 0H1v-3z"/><path fill="white" d="M8.5 7.5l2-3h2v3zm5.5 0v-3h1.7l2.4 3z"/><circle cx="5.5" cy="15" r="2.6" fill="currentColor"/><circle cx="15" cy="15" r="2.6" fill="currentColor"/>'),'#c73949'];
+    case 'nemovitost': case 'majetek':
+      return [iconSvg('<path d="M2 9.5 12 2l10 7.5M5 8v10h14V8M10 18v-6h4v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'),'#a36b18'];
+    case 'investice': case 'fki':
+      return [iconSvg('<path d="M3 16v-4h3v4zm6 0V9h3v7zm6 0V6h3v10z" fill="#87c8be"/><path d="m2 14 6-6 4 3 9-9m-6 0h6v6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'),'#258051'];
+  }
   switch (opportunityCategoryToDeal(category)) {
     case 'Hypotéky': return ['⌂','#2468b2'];
     case 'Životní pojištění': return ['♥','#bd3543'];
     case 'Neživotní pojištění': case 'Nemovitost': case 'Majetek': return ['◆','#d3a319'];
-    case 'Investice': case 'FKI': return ['↗','#258051'];
     default: return ['●','#728296'];
   }
 }
