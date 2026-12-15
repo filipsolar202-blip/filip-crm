@@ -3792,9 +3792,13 @@ function caseSetVolume(id,value) {
   if(contract){if(amount===null)delete item.caseVolume;else item.caseVolume=amount;}
   else {
     item.amount=amount??0;
-    if(item.bjManual===false){
+    if(!hasManualPoints(item)){
       const rate=btPointsRate(item.category,item.nonLifeKind);
-      if(rate)item.bj=Math.round(item.amount*rate*100)/100;
+      if(rate){
+        item.bj=btPoints(item.amount,rate);
+        item.bjManual=false;
+        item.btEstimate=true;
+      }
     }
   }
   item.updatedAt=today();
@@ -3949,7 +3953,7 @@ function renderCaseDetail() {
   const c = findClient(o.clientId), stages = caseStages(), current = caseStage(o.status), currentIndex = stages.indexOf(current), closed = !isOpenOpportunity(o),
     history = [...(o.history || [])].sort((a,b)=>String(b.d || '').localeCompare(String(a.d || ''))), commission = caseExpectedCommission(o),
     next = opportunityNextContactDate(o), replacement = o.replacesContractId ? state.contracts.find(x=>String(x.id)===String(o.replacesContractId)) : null;
-  root.innerHTML = `<div class="case-detail-shell"><section class="case-detail-top"><div class="case-detail-breadcrumb"><button class="client-back-button" onclick="closeCaseDetail()">← Zpět na seznam</button><div class="actions"><button class="btn" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">Zaznamenat kontakt</button><button class="btn primary" onclick="openOpportunityModal(${Number(o.clientId)},${Number(o.id)})">Upravit případ</button><button class="btn red" onclick="deleteOpportunity(${Number(o.id)})">Smazat případ</button></div></div><div class="case-detail-title"><div><div class="chips"><span class="badge blue">${esc(o.category || 'Obchodní případ')}</span>${opportunityBadge(current)}${replacementBadge(o)}</div><h2 class="case-client-heading"><button type="button" onclick="openClientWorkspace(${Number(o.clientId)},'opportunities')">${esc(clientName(c))}</button></h2><div class="case-product-heading">${esc(o.product || o.category || 'Obchodní případ')}</div>${mortgageDatesHtml(o)}<p class="note">${esc(o.company || 'bez společnosti')} · poslední změna ${esc(caseLastUpdate(o) ? dateObj(caseLastUpdate(o)).toLocaleDateString('cs-CZ') : 'bez data')}</p></div><div class="client-summary-tile"><small>${closed ? 'Původní odhad provize' : 'Očekávaná provize'}</small><b>${money(commission)}</b><span>objem ${money(o.amount)} · ${num(o.bj)} BJ</span></div></div><div class="case-stage-track">${(o.status === 'Podepsáno' ? [] : [...stages,'Klient nemá zájem','Zrušeno']).map((stage,i)=>`<button class="case-stage-step ${stage === current ? 'active' : i < currentIndex ? 'done' : ''}" onclick="updateOpportunityStatus('${esc(o.id)}','${esc(stage)}')">${esc(stage)}</button>`).join('')}</div></section><div class="case-detail-grid"><div class="case-detail-shell"><section class="case-detail-panel"><div class="toolbar"><div><div class="eyebrow">Aktuální fáze</div><h3>${esc(current)}</h3></div></div><div class="case-history-list">${caseDetailChecklist(o)}</div></section><section class="case-detail-panel"><div class="toolbar"><div><div class="eyebrow">Podrobnosti</div><h3>Parametry případu</h3></div><button class="btn slim" onclick="openOpportunityModal(${Number(o.clientId)},${Number(o.id)})">Upravit</button></div><div class="case-detail-facts"><div class="case-detail-fact"><span>Klient</span><button class="case-title" onclick="openClientWorkspace(${Number(o.clientId)},'opportunities')">${esc(clientName(c))}</button></div><div class="case-detail-fact"><span>Kategorie</span><b>${esc(o.category || '-')}</b></div><div class="case-detail-fact"><span>Společnost</span><b>${esc(o.company || '-')}</b></div><div class="case-detail-fact"><span>Produkt</span><b>${esc(o.product || '-')}</b></div><div class="case-detail-fact"><span>Objem</span><b>${money(o.amount)}</b></div><div class="case-detail-fact"><span>BJ</span><b>${num(o.bj)}</b></div><div class="case-detail-fact"><span>Termín dokončení</span><b>${esc(o.expectedDate || '-')}</b></div><div class="case-detail-fact"><span>Původní smlouva</span><b>${esc(replacement ? [replacement.company,replacement.product,replacement.number].filter(Boolean).join(' · ') : '-')}</b></div></div>${o.note ? `<div class="notice small" style="margin-top:12px"><b>Poznámky k jednání</b><div style="white-space:pre-wrap;margin-top:5px">${esc(o.note)}</div></div>` : ''}</section></div><aside class="case-detail-shell"><section class="case-detail-panel"><div class="eyebrow">Další krok</div><div class="case-next-action"><b>${closed ? 'Případ je uzavřený' : next ? dateObj(next).toLocaleDateString('cs-CZ') : 'Termín není naplánovaný'}</b><p class="note">${closed ? 'Historie a podklady zůstávají uložené.' : esc(o.lastContactMethod || (current === 'Opportunity' ? 'Klienta je potřeba kontaktovat.' : 'Doplňte další návaznost.'))}</p></div>${closed ? '' : `<button class="btn primary" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)});setVal('qaOutcome','agreed')">+ Naplánovat aktivitu</button>`}</section><section class="case-detail-panel"><div class="eyebrow">Historie případu</div><h3>Posuny a kontakty</h3><div class="case-history-list">${history.map(x=>`<div class="case-history-row"><b>${esc(x.t || 'Aktualizace')}</b><small>${esc(x.d || '')}</small></div>`).join('') || '<p class="note">Zatím bez zaznamenané změny.</p>'}</div></section><section class="case-detail-panel"><div class="eyebrow">Provize</div><h3>${money(commission)}</h3><p class="note">${pipelineStageCommissionEnabled(current) ? 'Tato fáze se počítá do očekávané provize.' : 'Tato fáze je z očekávané provize vypnutá.'}</p></section></aside></div></div>`;
+  root.innerHTML = `<div class="case-detail-shell"><section class="case-detail-top"><div class="case-detail-breadcrumb"><button class="client-back-button" onclick="closeCaseDetail()">← Zpět na seznam</button><div class="actions"><button class="btn" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">Zaznamenat kontakt</button><button class="btn primary" onclick="openOpportunityModal(${Number(o.clientId)},${Number(o.id)})">Upravit případ</button><button class="btn red" onclick="deleteOpportunity(${Number(o.id)})">Smazat případ</button></div></div><div class="case-detail-title"><div><div class="chips"><span class="badge blue">${esc(o.category || 'Obchodní případ')}</span>${opportunityBadge(current)}${replacementBadge(o)}</div><h2 class="case-client-heading"><button type="button" onclick="openClientWorkspace(${Number(o.clientId)},'opportunities')">${esc(clientName(c))}</button></h2><div class="case-product-heading">${esc(o.product || o.category || 'Obchodní případ')}</div>${mortgageDatesHtml(o)}<p class="note">${esc(o.company || 'bez společnosti')} · poslední změna ${esc(caseLastUpdate(o) ? dateObj(caseLastUpdate(o)).toLocaleDateString('cs-CZ') : 'bez data')}</p></div><div class="client-summary-tile"><small>${closed ? 'Původní odhad provize' : 'Očekávaná provize'}</small><b>${money(commission)}</b><span>objem ${money(o.amount)} · ${decimal(o.bj)} BJ</span></div></div><div class="case-stage-track">${(o.status === 'Podepsáno' ? [] : [...stages,'Klient nemá zájem','Zrušeno']).map((stage,i)=>`<button class="case-stage-step ${stage === current ? 'active' : i < currentIndex ? 'done' : ''}" onclick="updateOpportunityStatus('${esc(o.id)}','${esc(stage)}')">${esc(stage)}</button>`).join('')}</div></section><div class="case-detail-grid"><div class="case-detail-shell"><section class="case-detail-panel"><div class="toolbar"><div><div class="eyebrow">Aktuální fáze</div><h3>${esc(current)}</h3></div></div><div class="case-history-list">${caseDetailChecklist(o)}</div></section><section class="case-detail-panel"><div class="toolbar"><div><div class="eyebrow">Podrobnosti</div><h3>Parametry případu</h3></div><button class="btn slim" onclick="openOpportunityModal(${Number(o.clientId)},${Number(o.id)})">Upravit</button></div><div class="case-detail-facts"><div class="case-detail-fact"><span>Klient</span><button class="case-title" onclick="openClientWorkspace(${Number(o.clientId)},'opportunities')">${esc(clientName(c))}</button></div><div class="case-detail-fact"><span>Kategorie</span><b>${esc(o.category || '-')}</b></div><div class="case-detail-fact"><span>Společnost</span><b>${esc(o.company || '-')}</b></div><div class="case-detail-fact"><span>Produkt</span><b>${esc(o.product || '-')}</b></div><div class="case-detail-fact"><span>Objem</span><b>${money(o.amount)}</b></div><div class="case-detail-fact"><span>BJ</span><b>${decimal(o.bj)}</b></div><div class="case-detail-fact"><span>Termín dokončení</span><b>${esc(o.expectedDate || '-')}</b></div><div class="case-detail-fact"><span>Původní smlouva</span><b>${esc(replacement ? [replacement.company,replacement.product,replacement.number].filter(Boolean).join(' · ') : '-')}</b></div></div>${o.note ? `<div class="notice small" style="margin-top:12px"><b>Poznámky k jednání</b><div style="white-space:pre-wrap;margin-top:5px">${esc(o.note)}</div></div>` : ''}</section></div><aside class="case-detail-shell"><section class="case-detail-panel"><div class="eyebrow">Další krok</div><div class="case-next-action"><b>${closed ? 'Případ je uzavřený' : next ? dateObj(next).toLocaleDateString('cs-CZ') : 'Termín není naplánovaný'}</b><p class="note">${closed ? 'Historie a podklady zůstávají uložené.' : esc(o.lastContactMethod || (current === 'Opportunity' ? 'Klienta je potřeba kontaktovat.' : 'Doplňte další návaznost.'))}</p></div>${closed ? '' : `<button class="btn primary" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)});setVal('qaOutcome','agreed')">+ Naplánovat aktivitu</button>`}</section><section class="case-detail-panel"><div class="eyebrow">Historie případu</div><h3>Posuny a kontakty</h3><div class="case-history-list">${history.map(x=>`<div class="case-history-row"><b>${esc(x.t || 'Aktualizace')}</b><small>${esc(x.d || '')}</small></div>`).join('') || '<p class="note">Zatím bez zaznamenané změny.</p>'}</div></section><section class="case-detail-panel"><div class="eyebrow">Provize</div><h3>${money(commission)}</h3><p class="note">${pipelineStageCommissionEnabled(current) ? 'Tato fáze se počítá do očekávané provize.' : 'Tato fáze je z očekávané provize vypnutá.'}</p></section></aside></div></div>`;
   CrmWorkflow.mountCase(o);
   CrmLife.mountCase(o);
 }
@@ -4012,6 +4016,12 @@ function btPointsRate(category, nonLifeKind) {
     default: return 0;
   }
 }
+function hasManualPoints(record) {
+  return record.bjManual ?? (parseMoney(record.bj) !== 0);
+}
+function btPoints(amount,rate) {
+  return Math.round(amount*rate*100)/100;
+}
 function commissionBasis(prefix){
   const category=val(prefix+'Category');
   return category==='Auto'?'auto':category==='Nemovitost'?'property':category==='Neživotní pojištění'?val(prefix+'NonLifeKind'):'';
@@ -4029,7 +4039,7 @@ function updateCaseTerms(prefix, suggest = true) {
   try { amount=caseVolumeInput(val(prefix+'Amount')); } catch {amount=null;}
 
   bj.dataset.bt=rate?'yes':'no';
-  bj.value=rate && amount!=null?String(Math.round(amount*rate*100)/100):'';
+  bj.value=rate && amount!=null?String(btPoints(amount,rate)):'';
 }
 function loadCaseTerms(prefix, record, manual) {
   byId(prefix+'Bj').dataset.manual=manual?'yes':'no';
@@ -4076,7 +4086,7 @@ function renderOpportunities() {
   const commissionSummary=byId('pipelineCommissionSummary');
   if(commissionSummary)commissionSummary.innerHTML=`<div><span class="badge blue">Počítáno ${num(caseStages().filter(pipelineStageCommissionEnabled).length)} ze ${num(caseStages().length)} fází</span><span class="note">Vypnuté fáze jsou v pipeline dál viditelné, pouze se nepromítnou do částky.</span></div><div class="actions"><button class="btn slim" onclick="setAllPipelineCommissionStages(true)">Počítat vše</button><button class="btn slim" onclick="setAllPipelineCommissionStages(false)">Vypnout vše</button></div>`;
   const table=byId('opportunityTable');
-  if(table)table.innerHTML=`<thead><tr><th>Případ</th><th>Klient</th><th>Kategorie</th><th>Fáze</th><th>Od aktualizace</th><th>Společnost</th><th>Objem</th><th>BJ</th><th>Oček. provize</th><th>Kontakt / další termín</th><th>Akce</th></tr></thead><tbody>${rows.map(({o,c})=>`<tr data-case-id="${esc(o.id)}"><td><button class="case-title" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">${esc(o.product||o.category||'Obchodní případ')}</button>${mortgageDatesHtml(o)}</td><td>${esc(clientName(c))}${o.isContractOpportunity?'<span class="chip">ze smlouvy</span>':''}${replacementBadge(o)}</td><td>${caseCategoryHtml(o.category)}</td><td>${opportunityStatusSelect(o)}</td><td>${caseAgeHtml(o)}<br><small>${esc(caseLastUpdate(o)?dateObj(caseLastUpdate(o)).toLocaleDateString('cs-CZ'):'')}</small></td><td>${esc(o.company)}</td><td class="money"><button class="case-title" title="Upravit objem případu" onclick="caseEditVolume(decodeURIComponent('${caseEncodedId(o.id)}'))">${money(o.amount)} ✎</button></td><td>${num(o.bj)}</td><td class="money">${money(+o.actualCommission||+o.expectedCommission||opportunityCash(o,new Date().getFullYear()))}</td><td>${opportunityContactHtml(o)}</td><td><button class="btn slim" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">+ Aktivita</button><button class="btn slim" onclick="selectedClientId=${Number(o.clientId)};showView('clients')">Klient</button><button class="btn slim" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">Upravit</button></td></tr>`).join('')||'<tr><td colspan="11" class="note">Žádné obchodní případy pro tento výběr.</td></tr>'}</tbody>`;
+  if(table)table.innerHTML=`<thead><tr><th>Případ</th><th>Klient</th><th>Kategorie</th><th>Fáze</th><th>Od aktualizace</th><th>Společnost</th><th>Objem</th><th>BJ</th><th>Oček. provize</th><th>Kontakt / další termín</th><th>Akce</th></tr></thead><tbody>${rows.map(({o,c})=>`<tr data-case-id="${esc(o.id)}"><td><button class="case-title" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">${esc(o.product||o.category||'Obchodní případ')}</button>${mortgageDatesHtml(o)}</td><td>${esc(clientName(c))}${o.isContractOpportunity?'<span class="chip">ze smlouvy</span>':''}${replacementBadge(o)}</td><td>${caseCategoryHtml(o.category)}</td><td>${opportunityStatusSelect(o)}</td><td>${caseAgeHtml(o)}<br><small>${esc(caseLastUpdate(o)?dateObj(caseLastUpdate(o)).toLocaleDateString('cs-CZ'):'')}</small></td><td>${esc(o.company)}</td><td class="money"><button class="case-title" title="Upravit objem případu" onclick="caseEditVolume(decodeURIComponent('${caseEncodedId(o.id)}'))">${money(o.amount)} ✎</button></td><td>${decimal(o.bj)}</td><td class="money">${money(+o.actualCommission||+o.expectedCommission||opportunityCash(o,new Date().getFullYear()))}</td><td>${opportunityContactHtml(o)}</td><td><button class="btn slim" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">+ Aktivita</button><button class="btn slim" onclick="selectedClientId=${Number(o.clientId)};showView('clients')">Klient</button><button class="btn slim" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">Upravit</button></td></tr>`).join('')||'<tr><td colspan="11" class="note">Žádné obchodní případy pro tento výběr.</td></tr>'}</tbody>`;
   const closed = state.opportunities.filter(o=>!isOpenOpportunity(o) && (!filters.category || o.category===filters.category) && (!q || norm([clientName(findClient(o.clientId)),o.product,o.company,o.category,o.status,o.note].join(' ')).includes(q)));
   for (const id of ['closedCaseArchive','pipelineClosedCaseArchive']) {
     const archive = byId(id);
@@ -4085,7 +4095,7 @@ function renderOpportunities() {
   const board=byId('pipelineBoard');
   if(board)board.innerHTML=caseStages().map((stage,index)=>{
     const cards=rows.filter(x=>caseStage(x.o.status)===stage), enabled=pipelineStageCommissionEnabled(stage), stageCash=cards.reduce((sum,x)=>sum+caseExpectedCommission(x.o),0);
-    return `<section class="pipeline-column ${enabled?'commission-on':'commission-off'}" data-stage="${esc(stage)}" style="--stage-color:${['#8b7db9','#7289bb','#b69a65','#69a69c','#739ac3','#8b7db9','#487aa0'][index]}" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="caseDrop(event,'${esc(stage)}')"><header><h3>${esc(stage)} <span>${cards.length}</span></h3><div class="pipeline-stage-commission"><label><input type="checkbox" ${enabled?'checked':''} onchange="togglePipelineStageCommission('${esc(stage)}',this.checked)"><span>Počítat do provize</span></label><strong>${money(stageCash)}</strong></div><b>${num(cards.reduce((s,x)=>s+(+x.o.bj||0),0))} BJ</b></header><div class="pipeline-cards">${cards.map(({o,c})=>`<article class="pipeline-card" draggable="true" data-case-id="${esc(o.id)}" ondragstart="event.dataTransfer.setData('application/x-crm-case',decodeURIComponent('${caseEncodedId(o.id)}'))"><button class="case-title" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">${esc(o.product||o.category||'Obchodní případ')}</button><div class="pipeline-client">${esc(clientName(c))}</div>${replacementBadge(o)}${mortgageDatesHtml(o)}<div class="chips"><span class="chip">${caseCategoryHtml(o.category)}</span>${caseAgeHtml(o)}</div>${opportunityContactHtml(o)}<div class="pipeline-amount">${num(o.bj)} BJ</div><div class="note">Oček. provize ${money(caseExpectedCommission(o))}</div><div class="pipeline-volume"><button class="case-title" title="Upravit objem případu" onclick="caseEditVolume(decodeURIComponent('${caseEncodedId(o.id)}'))">${money(o.amount)} ✎</button></div><div class="note">${esc(o.company||'')}</div>${opportunityStatusSelect(o)}<div class="actions"><button class="btn slim primary" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">+ Aktivita</button><button class="btn slim" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">Upravit</button><button class="btn slim" onclick="selectedClientId=${Number(o.clientId)};showView('clients')">Klient</button></div></article>`).join('')||'<p class="pipeline-empty">Žádné případy</p>'}</div></section>`;
+    return `<section class="pipeline-column ${enabled?'commission-on':'commission-off'}" data-stage="${esc(stage)}" style="--stage-color:${['#8b7db9','#7289bb','#b69a65','#69a69c','#739ac3','#8b7db9','#487aa0'][index]}" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="caseDrop(event,'${esc(stage)}')"><header><h3>${esc(stage)} <span>${cards.length}</span></h3><div class="pipeline-stage-commission"><label><input type="checkbox" ${enabled?'checked':''} onchange="togglePipelineStageCommission('${esc(stage)}',this.checked)"><span>Počítat do provize</span></label><strong>${money(stageCash)}</strong></div><b>${num(cards.reduce((s,x)=>s+(+x.o.bj||0),0))} BJ</b></header><div class="pipeline-cards">${cards.map(({o,c})=>`<article class="pipeline-card" draggable="true" data-case-id="${esc(o.id)}" ondragstart="event.dataTransfer.setData('application/x-crm-case',decodeURIComponent('${caseEncodedId(o.id)}'))"><button class="case-title" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">${esc(o.product||o.category||'Obchodní případ')}</button><div class="pipeline-client">${esc(clientName(c))}</div>${replacementBadge(o)}${mortgageDatesHtml(o)}<div class="chips"><span class="chip">${caseCategoryHtml(o.category)}</span>${caseAgeHtml(o)}</div>${opportunityContactHtml(o)}<div class="pipeline-amount">${decimal(o.bj)} BJ</div><div class="note">Oček. provize ${money(caseExpectedCommission(o))}</div><div class="pipeline-volume"><button class="case-title" title="Upravit objem případu" onclick="caseEditVolume(decodeURIComponent('${caseEncodedId(o.id)}'))">${money(o.amount)} ✎</button></div><div class="note">${esc(o.company||'')}</div>${opportunityStatusSelect(o)}<div class="actions"><button class="btn slim primary" onclick="openQuickActivity(${Number(o.clientId)},'phone',${Number(o.id)})">+ Aktivita</button><button class="btn slim" onclick="caseEdit(decodeURIComponent('${caseEncodedId(o.id)}'))">Upravit</button><button class="btn slim" onclick="selectedClientId=${Number(o.clientId)};showView('clients')">Klient</button></div></article>`).join('')||'<p class="pipeline-empty">Žádné případy</p>'}</div></section>`;
   }).join('');
 }
 function renderVersion() {
@@ -4954,7 +4964,7 @@ function clientPortfolio(c, contracts, deals) {
 }
 function opportunityMiniList(rows) {
   if (!rows.length) return '';
-  return `<div style="margin-top:12px"><h3>V řešení</h3>${rows.slice(0, 4).map(o => `<div class="product-row"><div><b>${esc(o.product || o.category)}</b><span class="note">${esc(o.company || '')} · ${opportunityBadge(o.status)}</span></div><div class="money">${num(o.bj)} BJ</div></div>`).join('')}</div>`;
+  return `<div style="margin-top:12px"><h3>V řešení</h3>${rows.slice(0, 4).map(o => `<div class="product-row"><div><b>${esc(o.product || o.category)}</b><span class="note">${esc(o.company || '')} · ${opportunityBadge(o.status)}</span></div><div class="money">${decimal(o.bj)} BJ</div></div>`).join('')}</div>`;
 }
 function opportunitiesMini(rows) {
   const defs = opportunityFolderDefs(rows),
@@ -4975,7 +4985,7 @@ function opportunityFolderRow(o) {
   const edit = o.isContractOpportunity ? `openContractModal(${o.clientId},${o.contractId})` : `openCaseDetail(${o.id})`,
     contractBadge = o.contractStatusLabel ? `<span class="chip">Smlouva: ${esc(o.contractStatusLabel)}</span>` : '',
     amount = +o.amount || 0 ? money(o.amount) : '',
-    bj = +o.bj || 0 ? num(o.bj) + ' BJ' : '';
+    bj = +o.bj || 0 ? decimal(o.bj) + ' BJ' : '';
   return `<div class="opp-folder-row ${isOpenOpportunity(o) ? 'open' : ''}"><div class="opp-folder-main"><div><button class="case-title" onclick="${edit}">${esc(o.product || o.category || 'Obchodní případ')}</button><br><span class="note">${esc([o.company, o.statusDate || o.date, o.expectedDate ? 'termín ' + o.expectedDate : ''].filter(Boolean).join(' · '))}</span><div class="chips">${opportunityBadge(o.status)}${replacementBadge(o)}${o.isContractOpportunity ? '<span class="chip">ze smlouvy</span>' : ''}${contractBadge}${opportunityAttachmentBadge(o)}</div></div><div class="actions"><div class="money">${esc([amount, bj].filter(Boolean).join(' · '))}</div><button class="btn slim" onclick="${edit}">Detail</button></div></div>${o.note ? `<div class="opp-folder-note note">${esc(o.note)}</div>` : ''}</div>`;
 }
 function notesMini(rows) {
@@ -7567,7 +7577,7 @@ function openDealModal(clientId = null, id = null) {
   setVal('dCommissionSource', d.commissionSource || '');
   fillDealFundSelect(d.fundKey || '');
   setVal('dBj', d.bj ?? '');
-  loadCaseTerms('d',d,d.bjManual ?? (id!=null && d.bj!=null && d.bj!==''));
+  loadCaseTerms('d',d,hasManualPoints(d) || (id!=null && dealPaid(d) && d.bjManual==null));
   setVal('dOwner', d.owner || '');
   setVal('dOwnerType', d.ownerType || '');
   setVal('dOwnerCommissionPct', ownerPct || '');
@@ -7708,7 +7718,7 @@ function openDealFromOpportunity(o) {
   setVal('dCommissionSource', d.commissionSource || o.commissionSource || '');
   fillDealFundSelect(d.fundKey || o.fundKey || '');
   setVal('dBj', d.bj ?? o.bj ?? '');
-  loadCaseTerms('d',{...o,...d},d.bjManual ?? o.bjManual ?? (d.bj!=null || o.bj!=null));
+  loadCaseTerms('d',{...o,...d},hasManualPoints(editingDealId ? d : o));
   setVal('dOwner', d.owner || o.owner || '');
   setVal('dOwnerType', d.ownerType || '');
   setVal('dOwnerCommissionPct', d.ownerCommissionPct || '');
@@ -7782,7 +7792,7 @@ function openDealFromContract(s) {
   setVal('dCommissionSource', d.commissionSource || '');
   fillDealFundSelect(d.fundKey || '');
   setVal('dBj', d.bj ?? pref.bj ?? '');
-  loadCaseTerms('d',d,d.bjManual ?? (d.bj!=null || !!pref.bj));
+  loadCaseTerms('d',d,hasManualPoints({...d,bj:d.bj ?? pref.bj}));
   setVal('dOwner', d.owner || pref.owner || '');
   setVal('dOwnerType', d.ownerType || pref.ownerType || '');
   setVal('dOwnerCommissionPct', d.ownerCommissionPct || pref.ownerPct || '');
@@ -8673,7 +8683,7 @@ function populateOpportunityForm(clientId = null, id = null) {
   fillOpportunityFundSelect(o.fundKey || '');
   updateOpportunityCommissionEstimate();
   setVal('oBj', o.bj ?? '');
-  loadCaseTerms('o',o,o.bjManual ?? (id!=null && o.bj!=null && o.bj!==''));
+  loadCaseTerms('o',o,hasManualPoints(o));
   setVal('oExpectedDate', o.expectedDate || '');
   setVal('oDealDate',o.dealDate||'');
   updateOpportunityCommissionEstimate();
@@ -8855,7 +8865,7 @@ function convertOpportunityToDeal(o) {
   o.convertedAt = today();
   CrmWorkflow.transfer(state,o,d,d.date);
   syncSignedInvestmentPosition(d);
-  addActivity(o.clientId, 'Obchod', 'Obchodní případ dokončen a propsán: ' + (o.product || o.category) + ' · ' + num(o.bj) + ' BJ', true);
+  addActivity(o.clientId, 'Obchod', 'Obchodní případ dokončen a propsán: ' + (o.product || o.category) + ' · ' + decimal(o.bj) + ' BJ', true);
   state.opportunities = state.opportunities.filter(x => String(x.id) !== String(o.id));
   return d;
 }
