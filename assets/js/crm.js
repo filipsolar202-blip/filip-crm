@@ -39,6 +39,7 @@ function renderActiveViewContent() {
       plan: [['Roční plán', renderPlanForm], ['Plnění plánu', renderPlanProgress], ['Segmenty plánu', renderPlanSegments], ['Provize plánu', renderPlanCommission]],
       settings: [['Nastavení', renderSettings]]
     };
+  WorkDiary.badge();
   (renders[active] || []).forEach(([name, fn]) => renderPart(name, fn));
   CrmWorkflow.mount();
 }
@@ -513,6 +514,7 @@ function managementBadge(clientOrId) {
   return `<span class="badge ${p.own ? 'blue' : 'purple'}">${esc(p.company || p.name)}</span>`;
 }
 function persist() {
+  WorkDiary.reconcile(state);
   if (window.CrmIdeas) CrmIdeas.sync(state);
   CrmWorkflow.reconcile(state);
   CrmDocuments.reconcile(state);
@@ -8897,8 +8899,7 @@ function googleCalendarUrl(a) {
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
 function renderWorkCalendar() {
-  const frame=byId('workCalendarFrame');
-  if (!frame.hasAttribute('src')) frame.src=frame.dataset.src;
+  WorkDiary.mount();
   byId('workCalendarConnection').append(byId('calendarSyncPanel'));
   CrmCalendar.mount();
 }
