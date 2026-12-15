@@ -3,7 +3,7 @@ window.CrmTerminations = (() => {
   const R=window.InsuranceTerminationRules, modal='terminationModal', drafts=new Map();
   let active=null;
   const clone=o=>JSON.parse(JSON.stringify(o)), h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const labels={draft:'Připraveno',client:'Předáno klientovi',submitted:'Podáno pojišťovně',received:'Doručení potvrzeno',confirmed:'Ukončení potvrzeno'};
+  const labels={draft:'Připraveno',client:'Výpověď odeslána klientovi',submitted:'Výpověď odeslána pojišťovně',received:'Doručení potvrzeno',confirmed:'Ukončení potvrzeno'};
   const reasons={nearest:'K nejbližšímu možnému datu',anniversary:'Ke konci pojistného období',agreement:'Dohodou',priceIncrease:'Nesouhlas s navýšením pojistného',sale:'Prodej / změna vlastnictví',early:'Do 2 měsíců od uzavření',claim:'Po oznámení pojistné události',retired:'Vyřazení vozidla',theft:'Odcizení vozidla',other:'Jiný důvod – vlastní text'};
   const areas={car:'Auto',property:'Majetek'};
   const getContract=id=>state.contracts.find(s=>String(s.id)===String(id));
@@ -87,15 +87,13 @@ window.CrmTerminations = (() => {
   function save(){return guard(()=>{commit();render();toast('Výpověď uložena ke smlouvě.');return true;});}
   function transition(status){return guard(()=>{const d=drafts.get(active);validate(d);const order=['draft','client','submitted','received','confirmed'];if(order.indexOf(status)<=order.indexOf(d.status))throw Error('Tento krok je již evidován. Historie zůstává zachovaná.');if(['received','confirmed'].includes(status)&&order.indexOf(d.status)<2)throw Error('Nejprve zaznamenejte skutečné podání pojišťovně.');if(!d.actionDate||d.actionDate>today())throw Error('Vyplňte skutečné datum kroku, nejvýše dnešní.');if(d.history.some(x=>x.date>d.actionDate))throw Error('Datum kroku nemůže předcházet předchozímu kroku.');if(['client','submitted'].includes(status)&&(!d.channel?.trim()||!d.followup))throw Error('Doplňte způsob podání a datum kontroly.');if(status==='confirmed'&&(!d.confirmedEnd||!d.evidence?.trim()))throw Error('Doplňte potvrzené datum zániku a doklad/poznámku.');
       commit((r,s)=>{r.status=status;r.history.push({status,date:r.actionDate,channel:r.channel||'',evidence:r.evidence||'',at:new Date().toISOString(),document:bodyText(r),holder:r.holder,number:r.number,insurer:r.insurer,confirmedEnd:r.confirmedEnd||''});
-        if(status==='client'){addActivity(s.clientId,'Email','Předány podklady k výpovědi smlouvy '+s.number,true);state.activities.at(-1).date=r.actionDate;state.activities.at(-1).completedAt=r.actionDate;}
+        if(status==='client'){if(s.status!=='vypoved_pojistovna'){s.status='vypoved_klient';s.statuses=[];}addActivity(s.clientId,'Email','Předány podklady k výpovědi smlouvy '+s.number,true);state.activities.at(-1).date=r.actionDate;state.activities.at(-1).completedAt=r.actionDate;}
         if(['client','submitted'].includes(status)){let a=state.activities.find(a=>a.id===r.followupId);if(!a){a={id:activities_aUid(),clientId:s.clientId,type:'Kontrola',recordKind:'activity',terminationId:r.id,completed:false};state.activities.push(a);r.followupId=a.id;}a.date=r.followup;a.text=(status==='client'?'Ověřit vrácení / podání výpovědi klientem ':'Ověřit doručení a ukončení smlouvy ')+s.number+' · '+s.company;a.completed=false;}
-        if(status==='submitted'){s.status='vypoved';s.statuses=[];(s.log??=[]).push({d:r.actionDate,t:'Podána výpověď: '+r.channel});
-          let o=r.opportunityChoice?state.opportunities.find(o=>String(o.id)===String(r.opportunityChoice)&&String(o.clientId)===String(r.clientId)&&isOpenOpportunity(o)):state.opportunities.find(o=>String(o.replacesContractId)===String(s.id)&&isOpenOpportunity(o));
-          const linked=state.opportunities.find(x=>String(x.replacesContractId)===String(s.id)&&isOpenOpportunity(x));if(linked&&o&&linked.id!==o.id)throw Error('K této smlouvě již existuje otevřená náhrada. Použijte tento případ.');
-          if(r.opportunityChoice&&!o)throw Error('Vybraný případ již není dostupný. Vyberte jej znovu.');
-          if(o&&o.replacesContractId&&String(o.replacesContractId)!==String(s.id))throw Error('Vybraný případ již nahrazuje jinou smlouvu.');
-          if(!o){o={id:uid(),clientId:s.clientId,managementPartnerId:clientManagementId(s.clientId),status:'Opportunity',statusDate:r.actionDate,category:contractOpportunityCategory(s),product:'Náhrada: '+(s.product||s.type),company:'',amount:0,bj:0,createContract:true,note:'Navazuje na výpověď smlouvy '+s.number};state.opportunities.push(o);}o.replacesContractId=s.id;r.opportunityId=o.id;o.nextContactDate=r.followup;
-
+        if(status==='submitted'){
+          s.status='vypoved_pojistovna';s.statuses=[];
+          (s.log??=[]).push({d:r.actionDate,t:'Podána výpověď: '+r.channel});
+          const o=ensureTerminationReplacement(s,r.actionDate,r.opportunityChoice);
+          r.opportunityId=o.id;o.nextContactDate=r.followup;
         }
         if(status==='confirmed'){const a=state.activities.find(a=>a.id===r.followupId);if(a){a.completed=true;a.completedAt=r.actionDate;a.outcome='realized';}}
       });renderAll();render();return true;

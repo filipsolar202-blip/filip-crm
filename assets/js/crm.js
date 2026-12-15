@@ -986,6 +986,8 @@ function contractOpportunityCategory(s) {
   const t = s?.type || '';
   if (t === 'život') return 'Život';
   if (t === 'auto') return 'Auto';
+  if (t === 'mazlíčci') return 'Mazlíčci';
+  if (t === 'neživot') return 'Neživotní pojištění';
   if (t === 'majetek') return 'Nemovitost';
   if (t === 'hypotéka') return 'Hypotéka';
   if (t === 'úvěr') return 'Úvěry';
@@ -993,6 +995,31 @@ function contractOpportunityCategory(s) {
   if (t === 'DPS' || t === 'DIP') return 'Penze';
   if (t === 'investice') return 'Investice';
   return sourceForType(t);
+}
+function ensureTerminationReplacement(s, date, preferredId) {
+  const cases = state.opportunities;
+  const sameClient = o => String(o.clientId) === String(s.clientId);
+  const linked = cases.find(o => sameClient(o) && String(o.replacesContractId) === String(s.id) && isOpenOpportunity(o));
+  let o = linked;
+  if (preferredId) {
+    o = cases.find(x => sameClient(x) && String(x.id) === String(preferredId) && isOpenOpportunity(x));
+    if (!o) throw Error('Vybraný případ již není dostupný.');
+    if ((linked && linked !== o) || (o.replacesContractId && String(o.replacesContractId) !== String(s.id))) {
+      throw Error('Vyberte případ navázaný na tuto smlouvu.');
+    }
+  }
+  if (!o) {
+    o = {id:uid(), clientId:s.clientId, managementPartnerId:clientManagementId(s.clientId),
+      createdAt:date, category:contractOpportunityCategory(s), product:'Náhrada: '+(s.product || s.type),
+      company:'', amount:0, bj:0, createContract:true, note:'Navazuje na výpověď smlouvy '+(s.number || '')};
+    cases.push(o);
+  }
+  o.replacesContractId = s.id;
+  if (caseStages().indexOf(caseStage(o.status)) < caseStages().indexOf('Kompletace')) {
+    o.status = 'Kompletace';
+    o.statusDate = date;
+  }
+  return o;
 }
 function opportunityFromContract(s) {
   const status = state.contractOpportunityStatuses?.[s.id] || contractOpportunityStatus(s),
@@ -1225,6 +1252,8 @@ function sourceForType(type) {
   if (type === 'život') return 'Životní';
   if (type === 'hypotéka') return 'Hypotéky';
   if (type === 'úvěr') return 'Úvěry';
+  if (type === 'mazlíčci') return 'Mazlíčci';
+  if (type === 'neživot') return 'Neživotní pojištění';
   if (type === 'auto' || type === 'majetek') return 'Auta + majetek';
   if (type === 'investice') return 'Investice';
   if (type === 'FKI') return 'FKI';
@@ -1233,7 +1262,8 @@ function sourceForType(type) {
 }
 function sectionForContract(s) {
   const t = s?.type || '';
-  if (t === 'auto' || t === 'majetek') return 'auta';
+  if (t === 'mazlíčci') return 'mazlicci';
+  if (['auto','majetek','neživot'].includes(t)) return 'auta';
   if (t === 'život') return 'zivot';
   if (t === 'hypotéka') return 'hypoteky';
   if (t === 'úvěr') return 'uvery-only';
@@ -1366,7 +1396,7 @@ function dict(pairs, key) {
 }
 function opportunityCategoryToDeal(category, product = '') {
   if (category === 'Život') return 'Životní pojištění';
-  if (category === 'Auto') return 'Neživotní pojištění';
+  if (['Auto','Mazlíčci','Neživotní pojištění'].includes(category)) return 'Neživotní pojištění';
   if (category === 'Hypotéka') return 'Hypotéky';
   if (category === 'Investice' || category === 'FKI' || category === 'Penze') return category;
   if (category === 'Úvěry') return 'Úvěry';
@@ -2308,7 +2338,7 @@ function isClosedContract(s) {
 }
 function statusBadge(s) {
   if (!s) return '';
-  const cls = s === 'prepojistit' || s === 'nedovolano' ? 'red' : s === 'vypoved' ? 'purple' : s === 'nabidka' ? 'orange' : s === 'vyrizeno' || s === 'podepsano' || s === 'domluveno' ? 'green' : 'blue';
+  const cls = s === 'prepojistit' || s === 'nedovolano' ? 'red' : ['vypoved','vypoved_klient','vypoved_pojistovna'].includes(s) ? 'purple' : s === 'nabidka' ? 'orange' : s === 'vyrizeno' || s === 'podepsano' || s === 'domluveno' ? 'green' : 'blue';
   return `<span class="badge ${cls}">${esc(STATUS_LABELS[s] || s)}</span>`;
 }
 function contractEffectiveBadge(s) {
@@ -2947,7 +2977,11 @@ function contractTypeFromDeal(category, product = '') {
   if (category === 'FKI' || isFkiText(n)) return 'FKI';
   if (category === 'Investice') return 'investice';
   if (category === 'Penze') return 'DPS';
-  if (category === 'Neživotní pojištění') return /auto|vozid|pov|havar/.test(n) ? 'auto' : 'majetek';
+  if (category === 'Neživotní pojištění') {
+    if (/mazlic|zvirat|petexpert|pojisteni ps[au]|pojisteni koc/.test(n)) return 'mazlíčci';
+    if (/auto|vozid|pov|havar/.test(n)) return 'auto';
+    return /majet|nemovit|domacnost|domov|byt|dum/.test(n) ? 'majetek' : 'neživot';
+  }
   return 'ostatní';
 }
 function dealContractAmountText(d) {
@@ -3719,7 +3753,10 @@ function fillReplacementContracts(selected='') {
 }
 function startReplacementCase(id) {
   const source=state.contracts.find(x=>String(x.id)===String(id));if(!source)return;
-  closeModal('contractModal');openOpportunityModal(source.clientId);
+  const linked=state.opportunities.find(o=>String(o.clientId)===String(source.clientId)&&String(o.replacesContractId)===String(id)&&isOpenOpportunity(o));
+  closeModal('contractModal');
+  if(linked)return openCaseDetail(linked.id);
+  openOpportunityModal(source.clientId);
   fillOpportunityCategorySelect('oCategory',contractOpportunityCategory(source));toggleOpportunityCustomCategory();
   fillReplacementContracts(String(source.id));
 }
@@ -4851,8 +4888,10 @@ function contractEmailButton(c, s = null) {
 function contractTabDefs() {
   return [{id:'vyroci',label:'Výročí',icon:'◷'},{
     id: 'auta',
-    label: 'Auta + majetek',
+    label: 'Auta + neživot',
     icon: '♢'
+  }, {
+    id: 'mazlicci', label:'Mazlíčci', icon:'♢'
   }, {
     id: 'zivot',
     label: 'Životní',
@@ -4890,7 +4929,8 @@ function contractSectionMatch(s, sec) {
 }
 function contractSectionTitle(sec) {
   return {
-    auta: 'Auta + majetek',
+    auta: 'Auta + neživot',
+    mazlicci:'Mazlíčci',
     zivot: 'Životní pojištění',
     hypoteky: 'Hypotéky',
     'uvery-only': 'Úvěry'
@@ -6774,7 +6814,7 @@ function deleteClient() {
   renderAll();
 }
 function fillStatusSelect() {
-  byId('sStatus').innerHTML = Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  byId('sStatus').innerHTML = Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}" ${k==='vypoved'?'hidden':''}>${v}</option>`).join('');
 }
 function dateStamp() {
   return new Date().toLocaleDateString('cs-CZ', {
@@ -6782,6 +6822,10 @@ function dateStamp() {
     month: '2-digit',
     year: 'numeric'
   });
+}
+function resizeContractNote(el) {
+  el.style.height='auto';
+  el.style.height=(el.scrollHeight + el.offsetHeight - el.clientHeight)+'px';
 }
 function datedTextareaEnter(e, el) {
   if (e.key !== 'Enter' || e.shiftKey) return;
@@ -6792,6 +6836,7 @@ function datedTextareaEnter(e, el) {
     text = el.value;
   el.value = text.slice(0, start) + stamp + text.slice(end);
   el.selectionStart = el.selectionEnd = start + stamp.length;
+  if(el.id==='sNote')resizeContractNote(el);
 }
 function attachmentBlobUrl(a) {
   if (a?.fileRef) return diskFileUrl(a.fileRef);
@@ -7026,8 +7071,10 @@ function openContractModal(clientId = null, id = null) {
   byId('deleteContractBtn').style.display = id ? 'inline-flex' : 'none';
   byId('contractModalTitle').textContent = id ? 'Správa smlouvy' : 'Nová smlouva';
   byId('bookContractDealBtn').textContent = linkedDealForContract(s) ? 'Otevřít propojený obchod' : 'Zapsat do obchodů';
-  byId('sReplacementActions').innerHTML=id?`<button class="btn primary" type="button" onclick="startReplacementCase(${Number(s.id)})">Nový obchodní případ</button><div class="note">Označení smlouvy k řešení ji nepřidá do Pipeline. Po podpisu nové smlouvy vyberte tuto původní smlouvu jako náhradu: nová smlouva se ihned zobrazí u klienta a tato se uloží do její historie.</div>${CrmTerminations.button(null,s)}${replacementHistoryHtml(s)}`:'';
+  const linkedReplacement=id&&state.opportunities.find(o=>String(o.clientId)===String(s.clientId)&&String(o.replacesContractId)===String(id)&&isOpenOpportunity(o));
+  byId('sReplacementActions').innerHTML=id?`<button class="btn primary" type="button" onclick="startReplacementCase(${Number(s.id)})">${linkedReplacement?'Otevřít případ náhrady':'Nový obchodní případ'}</button><div class="note">Uložením stavu „Výpověď odeslána pojišťovně“ se založí případ náhrady v Kompletaci.</div>${CrmTerminations.button(null,s)}${replacementHistoryHtml(s)}`:'';
   openModal('contractModal');
+  resizeContractNote(byId('sNote'));
 }
 function fkiSync_before_saveContract(options = {}) {
   const isPension=['DPS','DIP'].includes(val('sType'));
@@ -7083,6 +7130,7 @@ function fkiSync_before_saveContract(options = {}) {
   if (investmentUpdate) storeContractInvestmentFields(s, investmentUpdate);
   if (confirmedDuplicates.length) markDuplicateVerified('contract', [s, ...confirmedDuplicates]);
   if (!s.log) s.log = [];
+  if (oldStatus !== s.status && s.status === 'vypoved_pojistovna') ensureTerminationReplacement(s, today());
   if (oldStatus !== s.status) s.log.push({
     d: today(),
     t: 'Stav: ' + (STATUS_LABELS[s.status] || 'Bez stavu')
@@ -7165,7 +7213,7 @@ function fkiSync_before_deleteContract(id = editingContractId) {
   return saved;
 }
 function fillDealStatusSelect() {
-  byId('dContractStatus').innerHTML = Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  byId('dContractStatus').innerHTML = Object.entries(STATUS_LABELS).map(([k, v]) => `<option value="${k}" ${k==='vypoved'?'hidden':''}>${v}</option>`).join('');
 }
 function syncDealOwnerDefaults() {
   if (val('dOwnerType') === 'tipar') {
@@ -8117,6 +8165,7 @@ function upsertContractFromDeal(d,forceNew=false) {
     d: today(),
     t: 'Smlouva vytvořena z obchodu'
   });
+  if (oldStatus !== s.status && s.status === 'vypoved_pojistovna') ensureTerminationReplacement(s, today());
   if (oldStatus !== s.status) s.log.push({
     d: today(),
     t: 'Stav: ' + (STATUS_LABELS[s.status] || 'Bez stavu')
@@ -8130,6 +8179,8 @@ function opportunityCategoryFromDeal(category, product = '') {
   const type = contractTypeFromDeal(category, product);
   if (type === 'život') return 'Život';
   if (type === 'auto') return 'Auto';
+  if (type === 'mazlíčci') return 'Mazlíčci';
+  if (type === 'neživot') return 'Neživotní pojištění';
   if (type === 'majetek') return 'Nemovitost';
   if (type === 'hypotéka') return 'Hypotéka';
   if (type === 'úvěr') return 'Úvěry';
@@ -8279,6 +8330,7 @@ function fkiSync_before_saveDeal() {
     d.contractId = pendingContractToDealId;
     const s = state.contracts.find(x => String(x.id) === String(pendingContractToDealId));
     if (s) {
+      if (s.status !== val('dContractStatus') && val('dContractStatus') === 'vypoved_pojistovna') ensureTerminationReplacement(s, today());
       s.status = val('dContractStatus');
       s.createDeal = 'yes';
       s.dealDate = d.date;
@@ -16362,7 +16414,9 @@ const STATUS_LABELS = {
   kontakt: 'Ke kontaktu',
   reseni: 'V řešení',
   prepojistit: 'K přepojištění',
-  vypoved: 'Odeslána výpověď',
+  vypoved: 'Odeslaná výpověď · příjemce neurčen',
+  vypoved_klient: 'Výpověď odeslána klientovi',
+  vypoved_pojistovna: 'Výpověď odeslána pojišťovně',
   nabidka: 'Odeslána nabídka',
   ceka_nabidka: 'Čekám na nabídku',
   ceka_podklady: 'Čekám na podklady',
@@ -16376,7 +16430,7 @@ const STATUS_LABELS = {
   telefon: 'Telefon',
   whatsapp: 'WhatsApp'
 };
-const ACTIVE_STATUS_IDS = ['reseni', 'prepojistit', 'vypoved', 'nabidka', 'ceka_nabidka', 'ceka_podklady', 'domluveno', 'kontakt', 'nedovolano', 'sms', 'email', 'telefon', 'whatsapp'];
+const ACTIVE_STATUS_IDS = ['reseni', 'prepojistit', 'vypoved', 'vypoved_klient', 'vypoved_pojistovna', 'nabidka', 'ceka_nabidka', 'ceka_podklady', 'domluveno', 'kontakt', 'nedovolano', 'sms', 'email', 'telefon', 'whatsapp'];
 let state = loadState(),
   selectedClientId = null,
   selectedCaseId = null,
@@ -16557,7 +16611,7 @@ const pensions_pMoney = v => typeof money === 'function' ? money(v || 0) : Math.
 const pensions_pNorm = v => typeof norm === 'function' ? norm(v || '') : String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const pensions_pClientName = c => typeof clientName === 'function' ? clientName(c) : c?.name || 'Bez klienta';
 const pensions_pVal = id => typeof val === 'function' ? val(id) : document.getElementById(id)?.value || '';
-const pensions_pActiveStatusSet = new Set(['nechce', 'zruseno', 'zrušeno', 'ukonceno', 'ukončeno', 'storno', 'vypoved', 'výpověď']);
+const pensions_pActiveStatusSet = new Set(['nechce', 'zruseno', 'zrušeno', 'ukonceno', 'ukončeno', 'storno', 'vypoved', 'vypoved_pojistovna', 'výpověď']);
 const clientOutput_colors = ['#0b3558', '#2aa7b8', '#93b9ad', '#f4cfaa', '#63779e', '#9fb9d8', '#d4b3e8', '#b9d78f', '#2563eb', '#16a34a'];
 const clientOutput_xEsc = v => typeof esc === 'function' ? esc(v ?? '') : String(v ?? '').replace(/[&<>"']/g, m => ({
   '&': '&amp;',

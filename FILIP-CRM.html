@@ -8,7 +8,7 @@
 <script src="assets/vendor/xlsx.full.min.js"></script>
 
 <link rel="stylesheet" href="assets/css/life-crm.css?v=2026.11.23-2">
-<link rel="stylesheet" href="assets/css/crm.css?v=2026.12.07-servis2">
+<link rel="stylesheet" href="assets/css/crm.css?v=2026.12.15-smlouvy">
 <link rel="stylesheet" href="assets/css/insurance-claims.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/workflow-automation.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/work-measurement.css?v=2026.11.23-2">
@@ -184,7 +184,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
       <div class="card">
         <div class="toolbar">
           <div><div class="eyebrow">Smlouvy</div><h2>Výročí, fixace a stavy</h2></div>
-          <div class="filters"><input class="search" id="contractSearch" placeholder="Hledat smlouvu..." oninput="renderContracts()"><select id="contractSection" onchange="renderContracts()" style="display:none"><option value="">Všechny typy</option><option value="vyroci">Výročí</option><option value="auta">Auta + majetek</option><option value="zivot">Životní</option><option value="hypoteky">Hypotéky</option><option value="uvery-only">Úvěry</option></select><select id="contractStatusFilter" onchange="renderContracts()"><option value="">Všechny stavy</option><option value="__active">Jen v řešení / urgentní</option><option value="kontakt">Ke kontaktu</option><option value="reseni">V řešení</option><option value="prepojistit">K přepojištění</option><option value="vypoved">Výpověď</option><option value="nabidka">Nabídka</option><option value="ceka_nabidka">Čekám na nabídku</option><option value="ceka_podklady">Čekám na podklady</option><option value="domluveno">Domluvena schůzka</option><option value="email">Email</option><option value="vyrizeno">Vyřízeno</option></select><button class="btn primary" onclick="openContractModal(selectedClientId||null)">+ Smlouva</button></div>
+          <div class="filters"><input class="search" id="contractSearch" placeholder="Hledat smlouvu..." oninput="renderContracts()"><select id="contractSection" onchange="renderContracts()" style="display:none"><option value="">Všechny typy</option><option value="vyroci">Výročí</option><option value="auta">Auta + neživot</option><option value="mazlicci">Mazlíčci</option><option value="zivot">Životní</option><option value="hypoteky">Hypotéky</option><option value="uvery-only">Úvěry</option></select><select id="contractStatusFilter" onchange="renderContracts()"><option value="">Všechny stavy</option><option value="__active">Jen v řešení / urgentní</option><option value="kontakt">Ke kontaktu</option><option value="reseni">V řešení</option><option value="prepojistit">K přepojištění</option><option value="vypoved">Výpověď · příjemce neurčen</option><option value="vypoved_klient">Výpověď odeslána klientovi</option><option value="vypoved_pojistovna">Výpověď odeslána pojišťovně</option><option value="nabidka">Nabídka</option><option value="ceka_nabidka">Čekám na nabídku</option><option value="ceka_podklady">Čekám na podklady</option><option value="domluveno">Domluvena schůzka</option><option value="email">Email</option><option value="vyrizeno">Vyřízeno</option></select><button class="btn primary" onclick="openContractModal(selectedClientId||null)">+ Smlouva</button></div>
         </div>
         <div id="contractTabs" class="contract-tabs"></div>
         <div class="contract-summary"><div id="mortgageRatePanel"></div>
@@ -569,7 +569,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 </div><div class="actions" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" onclick="saveReferrerPayout()">Uložit výplatu</button></div></div></div>
 
 <div class="modal" id="contractModal"><div class="modal-box note-full"><div class="toolbar"><h2 id="contractModalTitle">Smlouva</h2><button class="btn" onclick="closeModal('contractModal')">Zavřít</button></div><div class="form-grid">
-  <div class="field"><label>Klient</label><select id="sClient" onchange="syncContractDealDefaults()"></select></div><div class="field"><label>Typ</label><select id="sType" onchange="syncContractDealDefaults(true)"><option>auto</option><option>majetek</option><option>život</option><option>hypotéka</option><option>úvěr</option><option>investice</option><option>FKI</option><option>DPS</option><option>DIP</option><option>ostatní</option></select></div><div class="field"><label>Stav</label><select id="sStatus" onchange="syncContractDealDefaults()"></select></div>
+  <div class="field"><label>Klient</label><select id="sClient" onchange="syncContractDealDefaults()"></select></div><div class="field"><label>Typ</label><select id="sType" onchange="syncContractDealDefaults(true)"><option>auto</option><option value="neživot">Neživot</option><option value="majetek">Neživot · majetek</option><option value="mazlíčci">Mazlíčci</option><option>život</option><option>hypotéka</option><option>úvěr</option><option>investice</option><option>FKI</option><option>DPS</option><option>DIP</option><option>ostatní</option></select></div><div class="field"><label>Stav</label><select id="sStatus" onchange="syncContractDealDefaults()"></select></div>
   <div class="field"><label>Společnost</label><input id="sCompany"></div><div class="field"><label>Produkt</label><input id="sProduct"></div><div class="field"><label>Číslo smlouvy</label><input id="sNumber"></div>
   <section class="field full mini-card" id="sInvestmentFields" hidden><h3>Hodnota investice klienta</h3><p class="note">Stejné údaje najdeš také v detailu Investice. Částka / platba smlouvy se tím nemění. Vyplněné hodnoty mají přednost, prázdné se dopočítají.</p><div class="form-grid">
     <div class="field"><label>Způsob investování</label><select id="sInvestmentSchedule" onchange="updateContractInvestmentPreview()"><option value="single">Jednorázová</option><option value="regular">Pravidelná</option><option value="mixed">Jednorázová i pravidelná</option></select></div>
@@ -586,7 +586,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
   <div class="field full" id="sReplacementActions"></div><div class="field"><label>Výročí / fixace</label><input id="sAnniv" type="date"></div><div class="field"><label>Částka / platba</label><input id="sAmount"></div><div class="field"><label>Objem řešeného obchodního případu (Kč)</label><input id="sCaseVolume" inputmode="decimal" placeholder="např. 2 500 000 nebo 2,5 mil"><small>Pro Obchodní případy a Pipeline. Nemění částku / platbu smlouvy.</small></div><div class="field"><label>Úrok</label><input id="sRate"></div>
   <div class="field"><label>Propsat jako uzavřený obchod</label><select id="sCreateDeal" onchange="toggleContractDealFields()"><option value="no">Ne, jen evidovaná smlouva</option><option value="yes">Ano, obchod sjednaný mnou</option></select></div><div class="field"><label>Datum obchodu</label><input id="sDealDate" type="date"></div><div class="field"><label>BJ</label><input id="sDealBj" type="number"></div>
   <div class="field"><label>Očekávaná provize</label><input id="sDealCommission" type="number"></div><div class="field"><label>Tipař / doporučení</label><input id="sDealOwner" list="peopleList"></div><div class="field"><label>Typ zdroje</label><select id="sDealOwnerType"><option value="">Bez zdroje</option><option value="tipar">Tipař</option><option value="referral">Doporučení</option></select></div>
-  <div class="field full"><label>Zpráva smlouvy</label><textarea class="contract-note-editor" id="sNote" onkeydown="datedTextareaEnter(event,this)" placeholder="Enter = nový datovaný záznam, Shift+Enter = nový řádek"></textarea></div>
+  <div class="field full"><label>Zpráva smlouvy</label><textarea class="contract-note-editor" id="sNote" rows="1" oninput="resizeContractNote(this)" onkeydown="datedTextareaEnter(event,this)" placeholder="Enter = nový datovaný záznam, Shift+Enter = nový řádek"></textarea></div>
   <div class="field full"><label>Přílohy ke smlouvě</label><input id="sAttachmentInput" type="file" accept="image/*,.pdf,application/pdf" multiple onchange="addContractAttachments(this.files)"><div id="sAttachments" class="attachment-grid"></div></div>
 </div><div class="actions" style="justify-content:space-between;margin-top:12px"><button class="btn red" id="deleteContractBtn" onclick="deleteContract()">Smazat</button><div class="actions"><button class="btn" id="bookContractDealBtn" onclick="bookContractDeal()">Zapsat do obchodů</button><button class="btn" onclick="markContractDone()">Vyřízeno + posun výročí</button><button class="btn primary" onclick="saveContract()">Uložit smlouvu</button></div></div></div></div>
 
@@ -601,7 +601,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
   <div class="field"><label>Tipař / doporučení</label><input id="dOwner" list="peopleList" oninput="syncDealOwnerDefaults()"></div><div class="field"><label>Typ zdroje</label><select id="dOwnerType" onchange="syncDealOwnerDefaults()"><option value="">Bez zdroje</option><option value="tipar">Tipař</option><option value="referral">Doporučení</option></select></div><div class="field"><label>Provize tipaři %</label><input id="dOwnerCommissionPct" type="number" min="0" max="100" step="1"></div><div class="field"><label>Tipař vyplacen</label><select id="dOwnerPaid"><option value="no">Ne</option><option value="yes">Ano</option></select></div>
   <div class="field"><label>Provize vyplacena</label><select id="dCommissionPaid"><option value="no">Ne</option><option value="yes">Ano</option></select></div>
   <div class="field full"><label>Nahradit původní smlouvu (volitelné)</label><select id="dReplacementContract" onchange="renderDealReplacementInfo()"></select><small id="dReplacementInfo"></small></div><div class="field"><label>Účinnost náhrady</label><input id="dReplacementEffective" type="date"></div>
-  <div class="field"><label>Propsat do smluv</label><select id="dCreateContract" onchange="toggleDealContractFields()"><option value="yes">Ano</option><option value="no">Ne</option></select></div><div class="field"><label>Typ smlouvy</label><select id="dContractType"><option>auto</option><option>majetek</option><option>život</option><option>hypotéka</option><option>úvěr</option><option>investice</option><option>FKI</option><option>DPS</option><option>DIP</option><option>ostatní</option></select></div><div class="field"><label>Číslo smlouvy</label><input id="dContractNumber"></div>
+  <div class="field"><label>Propsat do smluv</label><select id="dCreateContract" onchange="toggleDealContractFields()"><option value="yes">Ano</option><option value="no">Ne</option></select></div><div class="field"><label>Typ smlouvy</label><select id="dContractType"><option>auto</option><option value="neživot">Neživot</option><option value="majetek">Neživot · majetek</option><option value="mazlíčci">Mazlíčci</option><option>život</option><option>hypotéka</option><option>úvěr</option><option>investice</option><option>FKI</option><option>DPS</option><option>DIP</option><option>ostatní</option></select></div><div class="field"><label>Číslo smlouvy</label><input id="dContractNumber"></div>
   <div class="field"><label>Výročí / fixace</label><input id="dContractAnniv" type="date"></div><div class="field"><label>Částka / platba</label><input id="dContractAmount"></div><div class="field"><label>Úrok</label><input id="dContractRate"></div>
   <div class="field"><label>Stav smlouvy</label><select id="dContractStatus" onchange="syncSignedDealContractRule()"></select></div><div class="field full"><label>Poznámka ke smlouvě</label><textarea class="contract-note-editor" id="dContractNote" onkeydown="datedTextareaEnter(event,this)" placeholder="Enter = nový datovaný záznam, Shift+Enter = nový řádek"></textarea></div>
 </div><div class="actions" style="justify-content:space-between;margin-top:12px"><button class="btn red" id="deleteDealBtn" onclick="deleteDeal()">Smazat</button><div class="actions"><button class="btn" id="moveDealToOppBtn" onclick="moveDealToOpportunity()">Přesunout do obchodních případů</button><button class="btn primary" onclick="saveDeal()">Uložit obchod</button></div></div></div></div>
@@ -796,7 +796,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 
 <div class="modal" id="recurringCommissionModal"><div class="modal-box"><div class="toolbar"><h2>Následná provize</h2><button class="btn" onclick="closeModal('recurringCommissionModal')">Zavřít</button></div><div class="form-grid"><div class="field"><label>Datum výplaty</label><input id="rcDate" type="date"></div><div class="field"><label>Společnost</label><input id="rcCompany"></div><div class="field"><label>Provize v Kč</label><input id="rcAmount" type="number" step="any"></div><div class="field"><label>Výplata</label><select id="rcPaid"><option value="yes">Vyplaceno</option><option value="no">Čeká na výplatu</option></select></div><div class="field full"><label>Popis / období</label><input id="rcNote"></div></div><div class="actions"><button class="btn primary" onclick="saveRecurringCommission()">Uložit provizi</button></div></div></div>
 <script src="assets/js/wealth-exchange.js?v=2026.11.23-2"></script>
-<script src="assets/js/investment-service.js?v=2026.12.07-3"></script>
+<script src="assets/js/investment-service.js?v=2026.12.15-vypoved"></script>
 <script src="assets/js/portfolio-meetings.js?v=2026.12.01-3"></script>
 <script src="assets/js/wealth-crm.js?v=2026.12.01-3"></script>
 <script src="assets/js/fund-profiles.js?v=2026.11.23-2"></script>
@@ -820,7 +820,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/forms/insurance-schema.js?v=2026.12.01-2"></script>
 <script src="assets/forms/insurance-contract.js?v=2026.12.01-2"></script>
 <script src="assets/js/client-mail-templates.js?v=2026.12.03-6"></script>
-<script src="assets/js/contract-anniversaries.js?v=2026.11.23-2"></script>
+<script src="assets/js/contract-anniversaries.js?v=2026.12.15-vypoved"></script>
 <script src="assets/js/bank-documents.js?v=2026.11.23-2"></script>
 <script src="assets/forms/investment-schema.js?v=2026.11.23-2"></script>
 <script src="assets/forms/investment-contract.js?v=2026.11.23-2"></script>
@@ -828,7 +828,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/dps-campaign.js?v=1"></script>
 <script src="assets/js/client-forms.js?v=2026.12.04-dps1"></script>
 <script src="assets/js/insurance-termination-rules.js?v=2026.11.23-2"></script>
-<script src="assets/js/insurance-terminations.js?v=2026.11.23-2"></script>
+<script src="assets/js/insurance-terminations.js?v=2026.12.15-vypoved"></script>
 <script src="assets/js/client-library.js?v=2026.12.03-timeline"></script>
 <script src="assets/js/calendar-sync-core.js?v=2026.11.23-2"></script>
 <script src="assets/js/calendar-sync.js?v=2026.11.23-2"></script>
@@ -836,6 +836,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
 <script src="assets/js/mobile-merge.js"></script>
 <script src="assets/js/mobile-drive.js"></script>
-<script src="assets/js/crm.js?v=2026.12.09-domacnost"></script>
+<script src="assets/js/crm.js?v=2026.12.15-vypoved"></script>
 </body>
 </html>

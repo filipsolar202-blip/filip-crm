@@ -63,7 +63,7 @@ window.InvestmentService = (() => {
       }
       const excludedContracts = new Set(), excludedDeals = new Set();
       for (const r of state.contracts || []) {
-        if (r.deletedAt || r.portfolioReplacedBy || hasStatus(r,'nechce') || hasStatus(r,'vypoved')) {
+        if (r.deletedAt || r.portfolioReplacedBy || hasStatus(r,'nechce') || hasStatus(r,'vypoved') || hasStatus(r,'vypoved_pojistovna')) {
           excludedContracts.add(String(r.id));
           if (r.fromDealId) excludedDeals.add(String(r.fromDealId));
           continue;

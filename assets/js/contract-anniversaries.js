@@ -14,7 +14,7 @@ window.CrmAnniversaries=(()=>{
  }
  function handled(contract,client,cycle,s){
   const statuses=getStatuses(contract);
-  if(statuses.some(x=>['reseni','prepojistit','vypoved','nabidka','ceka_nabidka','ceka_podklady','domluveno','nechce','neprepojistuje'].includes(x)))return true;
+  if(statuses.some(x=>['reseni','prepojistit','vypoved','vypoved_klient','vypoved_pojistovna','nabidka','ceka_nabidka','ceka_podklady','domluveno','nechce','neprepojistuje'].includes(x)))return true;
   if((contract.terminations||[]).some(t=>['client','submitted','received','confirmed'].includes(t.status)))return true;
   if((s.opportunities||[]).some(o=>same(o.clientId,contract.clientId)&&[o.contractId,o.replacesContractId].some(id=>id!=null&&same(id,contract.id))&&isOpenOpportunity(o)))return true;
   const previous=cycle?new Date(cycle+'T12:00:00Z'):null;if(previous)previous.setUTCFullYear(previous.getUTCFullYear()-contractReviewYears(contract));
