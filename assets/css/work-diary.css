@@ -2,11 +2,7 @@
 #calendar .diary-toolbar{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-bottom:.6rem}
 .diary-toolbar h2{margin:0 auto 0 0}.diary-toolbar input{width:auto}
 #workCalendarFrame{width:100%;height:calc(100dvh - 9rem);border:0}
-.diary-grid{width:100%;table-layout:fixed;border-collapse:collapse;height:calc(100dvh - 10rem)}
-.diary-grid th:first-child{width:4.5rem}.diary-grid th,.diary-grid td{padding:3px;border:1px solid #d5e0eb;vertical-align:top}
-.diary-grid th small{display:block;font-weight:normal}.diary-grid thead th.diary-selected{background:#dcecff}
-.diary-entry,.diary-event{display:flex;align-items:flex-start;gap:3px;font-size:.78rem;line-height:1.2;padding:2px;overflow-wrap:anywhere}
-.diary-entry input{margin:1px;width:14px;height:14px;flex:none}.diary-entry input:checked+span{text-decoration:line-through;opacity:.65}
-.diary-event{background:#e8f1fa;border-radius:4px}.diary-status:empty{display:none}.diary-status{padding:4px;font-size:.8rem}
-@media(max-width:760px){.diary-grid :is(th,td):not(:first-child):not(.diary-selected){display:none}}
-.diary-slot{max-height:max(3rem,calc((100dvh - 13rem)/14));overflow:auto}.diary-grid tr:first-child .diary-slot{max-height:max(3.2rem,8vh)}
+.diary-entry{display:flex;align-items:baseline;gap:.55rem;padding:.45rem 0;overflow-wrap:anywhere}
+.diary-entry+.diary-entry{border-top:1px solid #d5e0eb}
+.diary-entry input{margin:0;width:16px;height:16px;flex:none}
+.diary-entry input:checked+span{text-decoration:line-through;opacity:.65}
