@@ -662,3 +662,9 @@ h1,h2,h3,h4,.detail-title,.client-row b,.portfolio-card b,.contact-value{color:#
 #contractModal .modal-box { min-height: 0; }
 #contractModal .form-grid { row-gap: 7px; }
 #contractModal #sNote { min-height: 2.3em !important; max-height: 42vh; box-sizing: border-box; resize: vertical; }
+
+.opp-inline-status[data-phase-fill], .opp-status[data-phase-fill] {
+  background-color: #f3f5f8;
+  background-image: linear-gradient(to right, color-mix(in srgb, currentColor 24%, white) var(--phase-fill), transparent var(--phase-fill));
+}
+.opp-inline-status[data-phase-fill]:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
