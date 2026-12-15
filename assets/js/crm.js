@@ -15,6 +15,7 @@ function renderActiveView() {
 function renderActiveViewContent() {
   const active = document.querySelector('.view.active')?.id || 'dashboard',
     renders = {
+      calendar: [['Kalendář', renderWorkCalendar]],
       dashboard: [['Dashboard', renderDashboard]],
       tasks: [['Úkoly', CrmTasks.render]],
       clients: [['Klienti', renderClients]],
@@ -8895,7 +8896,14 @@ function googleCalendarUrl(a) {
   });
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
+function renderWorkCalendar() {
+  const frame=byId('workCalendarFrame');
+  if (!frame.hasAttribute('src')) frame.src=frame.dataset.src;
+  byId('workCalendarConnection').append(byId('calendarSyncPanel'));
+  CrmCalendar.mount();
+}
 function renderSettings() {
+  if(document.querySelector('#settings.view.active'))byId('backupCalendarConnection').append(byId('calendarSyncPanel'));
   if (typeof CrmCalendar !== 'undefined') CrmCalendar.mount();
   setVal('settingsCoef', state.settings.bjCoef || 150);
   setVal('gsyncUrl', localStorage.getItem(GOOGLE_SYNC_URL_KEY) || '');
