@@ -25,7 +25,7 @@ async function eventId(syncId){const bytes=await crypto.subtle.digest('SHA-256',
 function save(){if(!persist())throw Error('CRM nelze uložit. Synchronizace byla zastavena.');}
 function mount(){
  const host=document.getElementById('calendarSyncPanel');if(!host)return;const cfg=config();
- host.innerHTML=`<div class="eyebrow">Propojení</div><h2>Google Kalendář</h2><p class="note">Úkoly s časem jako události; bez času jako celodenní připomínky. Změny propojených položek se přenášejí oběma směry. E-mail ani pozvánky se neodesílají.</p><details><summary>Jednorázové nastavení připojení</summary><label class="field">Google OAuth Client ID<input id="calendarClientId" value="${escHtml(cfg.clientId||'')}" placeholder="…apps.googleusercontent.com"></label></details><div class="actions"><button class="btn" onclick="CrmCalendar.connect()">Přihlásit Google</button><button class="btn" onclick="CrmCalendar.disconnect()">Odpojit</button></div><label class="field">Pracovní kalendář<select id="calendarSelection" onchange="CrmCalendar.selectCalendar()"><option value="">Vyberte kalendář…</option>${calendars.length?calendars.map(c=>`<option value="${escHtml(c.id)}" ${c.id===cfg.calendarId?'selected':''}>${escHtml(c.summary)}</option>`).join(''):cfg.calendarId?`<option selected value="${escHtml(cfg.calendarId)}">${escHtml(cfg.calendarName||cfg.calendarId)}</option>`:''}</select></label><div class="actions"><button class="btn primary" onclick="CrmCalendar.review()">Porovnat s kalendářem</button><button class="btn" onclick="CrmCalendar.toggleAuto()">${cfg.auto?'Pozastavit':'Zapnout'} průběžnou synchronizaci propojených</button></div><label class="check-row"><input type="checkbox" ${cfg.autoNew?'checked':''} onchange="CrmCalendar.toggleNew(this.checked)"> Nové kroky od zapnutí automaticky přidávat do kalendáře</label><p id="calendarSyncStatus" role="status">${escHtml(lastMessage)}</p><p class="note">Starší úkoly nejprve propojte v náhledu. Nové lze přidávat automaticky po zapnutí této volby. Průběžná synchronizace běží pouze při otevřeném CRM a platném přihlášení. V kalendáři označte hotovou položku prefixem ✓ v názvu. Pozastavené kroky mají ⏸, zrušené × a neblokují čas. Smazaná událost se automaticky neobnoví.</p><div id="calendarSyncPreview"></div>`;
+ host.innerHTML=`<div class="eyebrow">Propojení</div><h2>Google Kalendář</h2><p class="note">Úkoly s časem jako události; bez času jako celodenní připomínky. Změny propojených položek se přenášejí oběma směry. E-mail ani pozvánky se neodesílají.</p><details><summary>Jednorázové nastavení připojení</summary><label class="field">Google OAuth Client ID<input id="calendarClientId" value="${escHtml(cfg.clientId||'')}" placeholder="…apps.googleusercontent.com"></label></details><div class="actions"><button class="btn" onclick="CrmCalendar.connect()">Přihlásit Google</button><button class="btn" onclick="CrmCalendar.disconnect()">Odpojit</button></div><label class="field">Pracovní kalendář<select id="calendarSelection" onchange="CrmCalendar.selectCalendar()"><option value="">Vyberte kalendář…</option>${calendars.length?calendars.map(c=>`<option value="${escHtml(c.id)}" ${c.id===cfg.calendarId?'selected':''}>${escHtml(c.summary)}</option>`).join(''):cfg.calendarId?`<option selected value="${escHtml(cfg.calendarId)}">${escHtml(cfg.calendarName||cfg.calendarId)}</option>`:''}</select></label><div class="actions"><button class="btn primary" onclick="CrmCalendar.review()">Porovnat s kalendářem</button><button class="btn" onclick="CrmCalendar.toggleAuto()">${cfg.auto?'Pozastavit':'Zapnout'} průběžnou synchronizaci propojených</button></div><label class="check-row"><input type="checkbox" ${cfg.autoNew?'checked':''} onchange="CrmCalendar.toggleNew(this.checked)"> Nové kroky od zapnutí automaticky přidávat do kalendáře</label><label class="check-row"><input type="checkbox" ${cfg.importFrom?'checked':''} onchange="CrmCalendar.toggleImport(this.checked)"> Nové samostatné události z diáře přidávat do úkolů CRM</label><p id="calendarSyncStatus" role="status">${escHtml(lastMessage)}</p><p class="note">Starší úkoly nejprve propojte v náhledu. Nové lze přidávat automaticky po zapnutí této volby. Průběžná synchronizace běží pouze při otevřeném CRM a platném přihlášení. V kalendáři označte hotovou položku prefixem ✓ v názvu. Pozastavené kroky mají ⏸, zrušené × a neblokují čas. Smazaná událost se automaticky neobnoví.</p><div id="calendarSyncPreview"></div>`;
 }
 async function connect(){try{
  const clientId=document.getElementById('calendarClientId').value.trim();if(!clientId.endsWith('.apps.googleusercontent.com'))throw Error('Doplňte OAuth Client ID z Google Cloud. Návod je v google-calendar/README.md.');
@@ -97,10 +97,42 @@ async function perform(row,choice){
 }
 async function apply(index,choice){return locked(async()=>{await perform(preview[index],choice);message('Změna uložena. Načtěte náhled pro další porovnání.');preview=[];showPreview();});}
 async function pair(index,candidateIndex){return locked(async()=>{const r=preview[index],e=r.candidates[candidateIndex];assertCurrent(r);if(e.attendees?.length||e.recurringEventId||e.recurrence||e.eventType&&e.eventType!=='default')throw Error('Pozvánky a opakované události nelze automaticky převzít.');if(state.activities.some(a=>a.calendarLink?.calendarId===r.calendarId&&a.calendarLink?.eventId===e.id))throw Error('Událost už patří jinému úkolu.');if(e.extendedProperties?.private?.filipCrmActivity&&e.extendedProperties.private.filipCrmActivity!==r.syncId)throw Error('Událost má vazbu na jiný CRM úkol.');r.remote=e;r.kind=C.decide(null,r.body,e);showPreview();message('Vyberte zdroj údajů pro existující událost.');});}
-async function auto(){if(!config().auto||!token||Date.now()>expires||document.hidden||busy||stale)return;return locked(async()=>{const rows=await build(true);let count=0;for(const r of rows)if(['create','push','pull'].includes(r.kind)){await perform(r);count++;}const conflicts=rows.filter(r=>!['create','push','pull','same'].includes(r.kind));if(conflicts.length){preview=conflicts;showPreview();}message(`Synchronizováno ${count} změn; ${conflicts.length} položek vyžaduje kontrolu.`);});}
+async function auto(){if(!config().auto||!token||Date.now()>expires||document.hidden||busy||stale)return;return locked(async()=>{await importNewEvents();const rows=await build(true);let count=0;for(const r of rows)if(['create','push','pull'].includes(r.kind)){await perform(r);count++;}const conflicts=rows.filter(r=>!['create','push','pull','same'].includes(r.kind));if(conflicts.length){preview=conflicts;showPreview();}message(`Synchronizováno ${count} změn; ${conflicts.length} položek vyžaduje kontrolu.`);});}
+async function importNewEvents(){
+ const cfg=config();
+ if(!cfg.importFrom || cfg.calendarId!==WORK_CALENDAR)return;
+ const now=Date.now(), since=cfg.importCursor||cfg.importFrom;
+ const events=await list(path(WORK_CALENDAR),{updatedMin:since,showDeleted:'false'});
+ let count=0;
+ const known=new Set(state.activities.filter(a=>a.calendarLink?.calendarId===WORK_CALENDAR).map(a=>a.calendarLink.eventId));
+ for(const event of events){
+   if(!event.created || event.created<cfg.importFrom || known.has(event.id) || event.status==='cancelled' || event.extendedProperties?.private?.filipCrmActivity || event.recurrence || event.recurringEventId || event.attendees?.length || event.eventType && event.eventType!=='default')continue;
+   const source=C.shape(event);
+   let item;
+   try { item=C.pull({recordKind:'activity',type:'Interní práce',clientId:null,createdAt:event.created,syncId:crypto.randomUUID()},event); }
+   catch {continue;}
+   // Leave contact assignment to the adviser. Never guess a client from a title.
+   item.id=uid();
+   item.calendarLink={calendarId:WORK_CALENDAR,eventId:event.id,base:source,htmlLink:event.htmlLink||'',syncedAt:new Date().toISOString()};
+   item.calendarTitle=source.summary;
+   state.activities.push(item);
+   try {save();}catch(e){state.activities=state.activities.filter(a=>a.id!==item.id);throw e;}
+   known.add(event.id);count++;
+ }
+ localStorage.setItem(CONFIG,JSON.stringify({...config(),importCursor:new Date(now-60000).toISOString()}));
+ if(count){renderAll();toast('Nové položky z pracovního kalendáře: '+count);}
+}
+function toggleImport(enabled){
+ const cfg=config();
+ if(cfg.calendarId!==WORK_CALENDAR){mount();return message('Nejdříve připojte kalendář Filip pracovní.');}
+ cfg.importFrom=enabled?new Date().toISOString():'';
+ cfg.importCursor='';if(enabled)cfg.auto=true;
+ localStorage.setItem(CONFIG,JSON.stringify(cfg));mount();changed();
+}
+function peerLoaded(){if(localStorage.getItem('filip_crm_main_v1')===JSON.stringify(state)){stale=false;changed();}}
 function changed(){clearTimeout(timer);timer=setTimeout(auto,1500);}
 window.addEventListener('storage',e=>{if(e.key==='filip_crm_main_v1'){stale=true;message('Data změnila jiná karta. Synchronizace pozastavena; načtěte aktuální CRM.');}});
 window.addEventListener('focus',auto);setInterval(auto,60000);
 async function availability(from,to){valid();if(config().calendarId!==WORK_CALENDAR)throw Error("Připoj kalendář Filip pracovní.");return list(path(WORK_CALENDAR),{timeMin:from+"T00:00:00+02:00",timeMax:C.nextDay(to)+"T01:00:00+01:00",singleEvents:"true",showDeleted:"false"});}
-return {availability,mount,connect,disconnect,selectCalendar,toggleAuto,toggleNew,review,apply,pair,changed,active};
+return {availability,peerLoaded,mount,connect,disconnect,selectCalendar,toggleAuto,toggleNew,toggleImport,review,apply,pair,changed,active};
 })();

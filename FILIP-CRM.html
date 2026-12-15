@@ -27,6 +27,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
     <div class="brand"><div class="logo"><img src="fairlife-lion-watermark.png" alt=""></div><div><h1>FILIP CRM</h1></div></div>
     <nav class="tabs" aria-label="Hlavní navigace">
       <span class="nav-group-label">Přehled</span>
+      <a class="tab" target="_blank" rel="noopener" href="./FILIP-CRM.html">↗ Nové okno CRM</a>
       <button class="tab active" data-view="dashboard"><span class="nav-icon">⌂</span>Dashboard</button>
       <button class="tab" data-view="clients"><span class="nav-icon">◎</span>Klienti</button>
       <span class="nav-group-label">Obchod</span>
@@ -78,7 +79,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
         <div class="card kpi span-3"><div class="label">BJ letos</div><div class="value blue" id="kpiYearBj">0</div><div class="note">podle aktuálního filtru</div></div>
         <div class="card kpi span-3"><div class="label">BJ aktuální měsíc</div><div class="value blue" id="kpiMonthBj">0</div><div class="note" id="kpiMonthName"></div></div>
         <div class="card kpi span-3"><div class="label">Provize aktuální měsíc</div><div class="value green" id="kpiMonthCash">0 Kč</div><div class="note">očekávaná podle BJ / koeficientu</div></div>
-        <div class="card kpi span-3"><div class="label">Vyplacená provize letos</div><div class="value green" id="kpiYearCash">0 Kč</div><div class="note">jen označené jako zaplaceno</div></div>
+        <div class="card kpi span-3"><div class="label">Vyplacená provize letos</div><div class="value green" id="kpiYearCash">0 Kč</div><div class="note">jen označené jako zaplaceno</div><div class="note" id="paidProductBreakdown"></div></div>
         <div class="card kpi span-3"><div class="label">Investice letos</div><div class="value green" id="kpiInv">0 Kč</div><div class="note">investice + FKI</div></div>
         <div class="card kpi span-3"><div class="label">Hypotéky letos</div><div class="value blue" id="kpiMortgageYear">0 Kč</div><div class="note">objem hypoték</div></div>
         <div class="card kpi span-3"><div class="label">Očekávaná provize</div><div class="value orange" id="kpiUnpaidCommission">0 Kč</div><div class="note" id="kpiLateUnpaid">3+ měsíce: 0 Kč</div></div>
@@ -447,7 +448,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
     </section>
 
     <section id="settings" class="view">
-      <div id="calendarSyncPanel" class="card" style="margin-bottom:16px"></div>
+      <details class="card" ontoggle="if(this.open){const frame=this.querySelector('iframe');if(!frame.src)frame.src=frame.dataset.src}"><summary>Diář · Filip pracovní</summary><iframe title="Diář Filip pracovní" data-src="https://calendar.google.com/calendar/embed?src=4c5sjddqejkk65ghl68dd1tl64%40group.calendar.google.com&amp;ctz=Europe%2FPrague&amp;mode=WEEK" style="width:100%;height:65vh;border:0"></iframe><a target="_blank" rel="noopener" href="https://calendar.google.com/calendar/u/0/r">Otevřít Google Kalendář v dalším okně</a></details><div id="calendarSyncPanel" class="card" style="margin-bottom:16px"></div>
       <div class="grid">
         <div class="card span-7">
           <div id="diskBanner" class="disk-banner"></div>
@@ -591,13 +592,14 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 </div><div class="actions" style="justify-content:space-between;margin-top:12px"><button class="btn red" id="deleteContractBtn" onclick="deleteContract()">Smazat</button><div class="actions"><button class="btn" id="bookContractDealBtn" onclick="bookContractDeal()">Zapsat do obchodů</button><button class="btn" onclick="markContractDone()">Vyřízeno + posun výročí</button><button class="btn primary" onclick="saveContract()">Uložit smlouvu</button></div></div></div></div>
 
 <div class="modal" id="dealModal"><div class="modal-box"><div class="toolbar"><h2 id="dealModalTitle">Obchod</h2><button class="btn" onclick="closeModal('dealModal')">Zavřít</button></div><div class="form-grid">
-  <div class="field"><label>Klient</label><select id="dClient" onchange="fillDealReplacement();syncDealManagementDefault()"></select></div><div class="field"><label>Kategorie</label><select id="dCategory" onchange="syncDealContractDefaults(true);fillDealFundSelect();updateDealExpectedCommission()"></select></div><div class="field"><label>Datum</label><input id="dDate" type="date" onchange="syncDealContractDefaults();updateDealExpectedCommission()"></div>
+  <div class="field"><label>Klient</label><select id="dClient" onchange="fillDealReplacement();syncDealManagementDefault()"></select></div><div class="field"><label>Kategorie</label><select id="dCategory" onchange="updateCaseTerms('d');syncDealContractDefaults(true);fillDealFundSelect();updateDealExpectedCommission()"></select></div><div class="field"><label>Datum</label><input id="dDate" type="date" onchange="syncDealContractDefaults();updateDealExpectedCommission()"></div>
   <div class="field"><label>Správce obchodu</label><select id="dManagementPartner" onchange="updateDealExpectedCommission()"></select></div>
-  <div class="field"><label>Společnost</label><input id="dCompany"></div><div class="field"><label>Produkt</label><input id="dProduct" oninput="syncDealContractDefaults()"></div><div class="field"><label>Objem</label><input id="dAmount" type="number" oninput="syncDealContractDefaults();updateDealExpectedCommission()"></div>
+  <div class="field"><label>Společnost</label><input id="dCompany"></div><div class="field"><label>Produkt</label><input id="dProduct" oninput="syncDealContractDefaults()"></div><div class="field"><label id="dVolumeCaption" for="dAmount">Objem (Kč)</label><input id="dAmount" type="number" oninput="updateCaseTerms('d');syncDealContractDefaults();updateDealExpectedCommission()"></div>
+  <label class="field" style="display:none">Druh neživotního pojištění<select id="dNonLifeKind" onchange="updateCaseTerms('d');updateDealExpectedCommission()"><option value="">Jiné / ruční BJ</option><option value="property">Majetek</option><option value="auto">Auto</option></select></label><div id="dMortgageDates" style="display:none"><label class="field">Platnost sazby banky do<input type="date" id="dBankRateUntil"></label><label class="field">Plánované čerpání<input type="date" id="dDrawdownDate"></label></div>
   <div class="field full" id="dFundCommissionBox"><label>Fond podle ISIN</label><select id="dFundKey" onchange="syncDealFundCommission()"></select><small>U investic a FKI načte sazby z centrálního nastavení fondu. Vstupní provize se uloží k obchodu v okamžiku úpisu.</small></div>
   <div class="field"><label>ISIN fondu</label><input id="dFundIsin" readonly></div><div class="field"><label>Automatická vstupní provize % z objemu</label><input id="dEntryCommissionPct" type="number" min="0" step="0.01" oninput="updateDealExpectedCommission()"></div><div class="field"><label>Následné MNG fee % p.a. z AUM</label><input id="dTrailPct" type="number" min="0" step="0.01" readonly></div>
   <div class="field"><label>Odhad vstupní provize</label><input id="dEntryCommissionEstimate" type="text" readonly></div><div class="field"><label>Zdroj MNG fee</label><input id="dCommissionSource" readonly></div>
-  <div class="field full note" id="mantraDealPreview"></div><div class="field"><label>BJ před rozdělením</label><input id="dBj" type="number" step="any" oninput="updateDealExpectedCommission()"></div><div class="field"><label>Očekávaná provize</label><input id="dExpectedCommission" type="text" readonly></div><div class="field"><label>Skutečná provize</label><input id="dActualCommission" type="number" step="any" placeholder="vyplnit až po výplatě"></div>
+  <div class="field full note" id="mantraDealPreview"></div><div class="field"><label>BJ před rozdělením</label><input id="dBj" type="number" step="any" oninput="this.dataset.manual=this.value?'yes':'no';updateDealExpectedCommission()"></div><div class="field"><label>Očekávaná provize</label><input id="dExpectedCommission" type="text" readonly></div><div class="field"><label>Skutečná provize</label><input id="dActualCommission" type="number" step="any" placeholder="vyplnit až po výplatě"></div>
   <div class="field"><label>Tipař / doporučení</label><input id="dOwner" list="peopleList" oninput="syncDealOwnerDefaults()"></div><div class="field"><label>Typ zdroje</label><select id="dOwnerType" onchange="syncDealOwnerDefaults()"><option value="">Bez zdroje</option><option value="tipar">Tipař</option><option value="referral">Doporučení</option></select></div><div class="field"><label>Provize tipaři %</label><input id="dOwnerCommissionPct" type="number" min="0" max="100" step="1"></div><div class="field"><label>Tipař vyplacen</label><select id="dOwnerPaid"><option value="no">Ne</option><option value="yes">Ano</option></select></div>
   <div class="field"><label>Provize vyplacena</label><select id="dCommissionPaid"><option value="no">Ne</option><option value="yes">Ano</option></select></div>
   <div class="field full"><label>Nahradit původní smlouvu (volitelné)</label><select id="dReplacementContract" onchange="renderDealReplacementInfo()"></select><small id="dReplacementInfo"></small></div><div class="field"><label>Účinnost náhrady</label><input id="dReplacementEffective" type="date"></div>
@@ -677,9 +679,10 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <div class="modal" id="opportunityModal"><div class="modal-box"><div class="toolbar"><h2 id="oppModalTitle">Obchodní případ</h2><button class="btn" onclick="closeModal('opportunityModal')">Zavřít</button></div><div class="form-grid">
   <div class="field"><label>Klient</label><select id="oClient" onchange="fillReplacementContracts()"></select></div><div class="field"><label>Stav</label><select id="oStatus"></select></div><div class="field"><label>Datum stavu</label><input id="oStatusDate" type="date"></div>
   <div class="field"><label>Poslední kontakt s klientem</label><input id="oLastContactDate" type="date"></div><div class="field"><label>Způsob kontaktu</label><select id="oLastContactMethod"><option value="">Zatím bez kontaktu</option><option>Telefon</option><option>SMS</option><option>Email</option><option>WhatsApp</option><option>Schůzka</option><option>Jiné</option></select></div><div class="field"><label>Další kontakt / termín</label><input id="oNextContactDate" type="date"><small>Bez termínu zůstává Opportunity označená k oslovení.</small></div>
-  <div class="field"><label>Oblast</label><select id="oCategory" onchange="toggleOpportunityCustomCategory();fillOpportunityFundSelect()"></select></div><div class="field"><label>Vlastní oblast</label><input id="oCategoryCustom" placeholder="např. Nemovitost, Firemní majetek"></div><div class="field"><label>Společnost</label><input id="oCompany"></div>
+  <div class="field"><label>Oblast</label><select id="oCategory" onchange="updateCaseTerms('o');toggleOpportunityCustomCategory();fillOpportunityFundSelect();updateOpportunityCommissionEstimate()"></select></div><div class="field"><label>Vlastní oblast</label><input id="oCategoryCustom" placeholder="např. Nemovitost, Firemní majetek"></div><div class="field"><label>Společnost</label><input id="oCompany"></div>
   <div class="field"><label>Produkt</label><input id="oProduct"></div>
-  <div hidden><select id="oReplacesContract"></select><input id="oReplacementSigned" type="date"><input id="oReplacementEffective" type="date"></div><div class="field"><label>Datum obchodu</label><input id="oDealDate" type="date"></div><div class="field"><label>Očekávaný objem</label><input id="oAmount" inputmode="decimal" placeholder="např. 2 500 000 nebo 2,5 mil" oninput="updateOpportunityCommissionEstimate()"></div><div class="field"><label>Očekávané BJ</label><input id="oBj" type="number"></div><div class="field"><label>Očekávaný podpis</label><input id="oExpectedDate" type="date"></div>
+  <div hidden><select id="oReplacesContract"></select><input id="oReplacementSigned" type="date"><input id="oReplacementEffective" type="date"></div><div class="field"><label>Datum obchodu</label><input id="oDealDate" type="date"></div><div class="field"><label id="oVolumeCaption" for="oAmount">Objem (Kč)</label><input id="oAmount" inputmode="decimal" placeholder="např. 2 500 000 nebo 2,5 mil" oninput="updateCaseTerms('o');updateOpportunityCommissionEstimate()"></div><div class="field"><label>Očekávané BJ</label><input id="oBj" type="number" step="any" oninput="this.dataset.manual=this.value?'yes':'no';updateOpportunityCommissionEstimate()"><small>Očekávaná provize · <b id="oPointsCash"></b></small></div><div class="field"><label>Očekávaný podpis</label><input id="oExpectedDate" type="date"></div>
+  <label class="field" style="display:none">Druh neživotního pojištění<select id="oNonLifeKind" onchange="updateCaseTerms('o');updateOpportunityCommissionEstimate()"><option value="">Jiné / ruční BJ</option><option value="property">Majetek</option><option value="auto">Auto</option></select></label><div id="oMortgageDates" style="display:none"><label class="field">Platnost sazby banky do<input type="date" id="oBankRateUntil"></label><label class="field">Plánované čerpání<input type="date" id="oDrawdownDate"></label></div>
   <div class="field full" id="oFundCommissionBox"><label>Fond podle ISIN</label><select id="oFundKey" onchange="syncOpportunityFundCommission()"></select><small>Pro investice a FKI načte CRM MNG fee a ručně nastavenou automatickou vstupní provizi fondu.</small></div>
   <div class="field"><label>ISIN fondu</label><input id="oFundIsin" readonly></div><div class="field"><label>Automatická vstupní provize % z objemu</label><input id="oEntryCommissionPct" type="number" min="0" step="0.01" oninput="updateOpportunityCommissionEstimate()"></div><div class="field"><label>Následné MNG fee % p.a. z AUM</label><input id="oTrailPct" type="number" min="0" step="0.01" readonly></div><div class="field"><label>Očekávaná vstupní provize</label><input id="oEntryCommissionEstimate" readonly></div>
   <div class="field"><label>Tipař / zdroj</label><input id="oOwner"></div><div class="field"><label>Propsat po podpisu do smluv</label><select id="oCreateContract"><option value="yes">Ano</option><option value="no">Ne</option></select></div><div class="field"><label>Číslo smlouvy</label><input id="oContractNumber"></div>
@@ -807,7 +810,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/investment-deposit-report.js?v=2026.12.07-4"></script>
 <script src="assets/js/investment-settlement-ui.js?v=2026.12.07-2"></script>
 <script src="assets/js/ideas.js?v=2026.11.23-3"></script>
-<script src="assets/js/task-center.js?v=2026.11.23-2"></script>
+<script src="assets/js/task-center.js?v=2026.12.15-porada"></script>
 <script src="assets/js/work-capacity.js?v=2026.11.23-2"></script>
 <script src="assets/js/document-checklist.js?v=2026.11.23-2"></script>
 <script src="assets/js/workflow-automation.js?v=2026.12.03-timeline"></script>
@@ -831,11 +834,11 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/insurance-terminations.js?v=2026.12.15-vypoved"></script>
 <script src="assets/js/client-library.js?v=2026.12.03-timeline"></script>
 <script src="assets/js/calendar-sync-core.js?v=2026.11.23-2"></script>
-<script src="assets/js/calendar-sync.js?v=2026.11.23-2"></script>
+<script src="assets/js/calendar-sync.js?v=2026.12.15-porada"></script>
 <script src="assets/js/practice-automation.js?v=2026.11.23-2"></script>
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
 <script src="assets/js/mobile-merge.js"></script>
 <script src="assets/js/mobile-drive.js"></script>
-<script src="assets/js/crm.js?v=2026.12.15-vypoved"></script>
+<script src="assets/js/crm.js?v=2026.12.15-porada"></script>
 </body>
 </html>
