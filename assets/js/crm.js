@@ -110,11 +110,11 @@ function def() {
 function loadState() {
   if (MobileDrive.mobile) return def();
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) || 'null') || def();
+    const raw = JSON.parse(CrmBrowserState.read(STORE) || 'null') || def();
     const needsHistorySave = (Array.isArray(raw.activities) ? raw.activities : []).some(a => activityIsInformational(a) && (!a.completed || a.recordKind !== 'history'));
     const loaded = normalizeState(raw);
     if (needsHistorySave) {
-      try { localStorage.setItem(STORE, JSON.stringify(loaded)); } catch (e) { /* Keep loaded data even when storage is full. */ }
+      try { CrmBrowserState.write(STORE, JSON.stringify(loaded)); } catch (e) { /* Keep loaded data even when storage is full. */ }
     }
     return loaded;
   } catch (e) {
@@ -524,7 +524,7 @@ function persist() {
   clientDirectoryStatsCache = null;
   if (MobileDrive.mobile) { MobileDrive.capture(); return true; }
   try {
-    localStorage.setItem(STORE, JSON.stringify(state));
+    CrmBrowserState.write(STORE, JSON.stringify(state));
     window.__lastPersistOk = true;
     queueDiskSave();
     if (typeof CrmCalendar !== 'undefined') CrmCalendar.changed();
@@ -603,7 +603,7 @@ function saveToast(msg) {
 }
 function localStorageWriteState() {
   try {
-    localStorage.setItem(STORE, JSON.stringify(state));
+    CrmBrowserState.write(STORE, JSON.stringify(state));
     window.__lastPersistOk = true;
   } catch (e) {
     window.__lastPersistOk = false;

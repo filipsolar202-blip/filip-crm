@@ -191,7 +191,7 @@ function toggleImport(enabled){
  cfg.importCursor='';if(enabled)cfg.auto=true;
  localStorage.setItem(CONFIG,JSON.stringify(cfg));mount();changed();
 }
-function peerLoaded(){if(localStorage.getItem('filip_crm_main_v1')===JSON.stringify(state)){stale=false;changed();}}
+function peerLoaded(){if(CrmBrowserState.read('filip_crm_main_v1')===JSON.stringify(state)){stale=false;changed();}}
 function changed(){clearTimeout(timer);timer=setTimeout(auto,1500);}
 window.addEventListener('storage',e=>{if(e.key==='filip_crm_main_v1'){stale=true;message('Data změnila jiná karta. Synchronizace pozastavena; načtěte aktuální CRM.');}});
 window.addEventListener('focus',auto);setInterval(auto,60000);

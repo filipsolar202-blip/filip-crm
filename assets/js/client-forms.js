@@ -49,14 +49,15 @@ window.CrmForms=(()=>{
   const ids=[];for await(const name of dir.keys()){const match=/^odpoved-([a-f0-9-]{36})\.json$/.exec(name);if(match)ids.push(match[1]);}return {ids};
  }
  async function connectInbox(){try{
-  let dir=await folderPromise?.catch(()=>null);
-  if(dir){try{if(await dir.requestPermission({mode:'read'})!=='granted')dir=null;}catch{dir=null;}}
-  if(!dir)dir=await window.showDirectoryPicker({mode:'read',id:'filip-form-inbox'});
+  if(!window.showDirectoryPicker)throw Error('Otevřete CRM na Macu v Chromu nebo Edge a vyberte složku pro příjem dotazníků.');
+  const dir=await window.showDirectoryPicker({mode:'read',id:'filip-form-inbox'});
   if(dir.name.normalize('NFC')!=='FILIP CRM – příjem dotazníků')throw Error('Vyberte složku FILIP CRM – příjem dotazníků na svém Google Disku.');
   const config=JSON.parse(await (await (await dir.getFileHandle('pripojeni.json')).getFile()).text());
   if(typeof config.secret!=='string'||config.secret.length<60)throw Error('Ve složce chybí údaje pro připojení.');
-  await handleStore('readwrite',store=>store.put(dir,'folder'));folderPromise=Promise.resolve(dir);
-  if(prepared&&document.getElementById('formsLink'))await signLink(prepared);void pollInbox();saveToast('Schránka dotazníků připojena');
+  await dir.keys().next();
+  folderPromise=Promise.resolve(dir);
+  let remembered=true;try{await handleStore('readwrite',store=>store.put(dir,'folder'));}catch{remembered=false;}
+  if(prepared&&document.getElementById('formsLink'))await signLink(prepared);void pollInbox();toast(remembered?'Schránka dotazníků připojena':'Schránka připojena pro tuto kartu. Při dalším otevření vyberte složku znovu.');
  }catch(e){if(e.name!=='AbortError')alert(e.message);}}
  async function inboxFetch(path,options){
   folderPromise??=handleStore('readonly',store=>store.get('folder'));
