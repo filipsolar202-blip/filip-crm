@@ -1202,16 +1202,20 @@ function clientLeadDefault(c) {
     pct: profilePct || +c.leadCommissionPct || 0
   };
 }
+function reportingYears(lastYear = new Date().getFullYear()) {
+  return Array.from({length: Math.max(0, lastYear - 2019)}, (_, index) => lastYear - index);
+}
+function fillYearSelect(id, years, fallback) {
+  const el = byId(id);
+  if (!el) return;
+  const selected = years.includes(Number(el.value)) ? Number(el.value) : fallback;
+  el.innerHTML = years.map(year => `<option value="${year}">${year}</option>`).join('');
+  el.value = String(selected);
+}
 function fillYears() {
-  const y = new Date().getFullYear();
-  const years = [...new Set([y, ...visibleDeals().map(d => yearOf(d.date)), ...Object.keys(state.plans || {}).map(Number)])].filter(Boolean).sort((a, b) => b - a);
-  ['dealYear', 'chartYear'].forEach(id => {
-    const el = byId(id);
-    if (el) {
-      const cur = el.value || y;
-      el.innerHTML = years.map(v => `<option ${String(v) === String(cur) ? 'selected' : ''}>${v}</option>`).join('');
-    }
-  });
+  const years = reportingYears();
+  for (const id of ['dealYear', 'chartYear']) fillYearSelect(id, years, years[0]);
+  fillYearSelect('planYear', [years[0] + 1, ...years], years[0]);
 }
 function yearOf(d) {
   return new Date(d || Date.now()).getFullYear();
@@ -2485,7 +2489,7 @@ function dealCash(d, y) {
   if(isInternalCommission(d))return dealActualCommission(d);
   const area = areaForDeal(d || {}), entryPct = parseMoney(d?.entryCommissionPct);
   if (['investice', 'fki'].includes(area) && entryPct > 0 && dealVolume(d) > 0) return dealVolume(d) * entryPct / 100 * mantraDealShare(d);
-  const base = dealBJ(d) * (+getPlan(y || yearOf(d.date)).bjCoef || +state.settings.bjCoef || 150);
+  const base = dealBJ(d) * (+state.plans?.[y || yearOf(d.date)]?.bjCoef || +state.settings.bjCoef || 150);
   return d.category === 'Životní pojištění' && !isMantraDeal(d) && !d.btEstimate ? base * .8 : base;
 }
 function dealVolume(d) {
@@ -3483,10 +3487,8 @@ function managementClaimForDeal(d, partner) {
   return gross * (+partner.acquisitionSharePct || 0) / 100;
 }
 function fillManagementYears() {
-  const el = byId('managementYear');
-  if (!el) return;
-  const current = +el.value || new Date().getFullYear(), years = [...new Set([new Date().getFullYear(), ...visibleDeals().map(d=>yearOf(d.date)), ...(state.managementPayouts||[]).map(x=>yearOf(x.date))])].filter(Boolean).sort((a,b)=>b-a);
-  el.innerHTML = years.map(y=>`<option value="${y}">${y}</option>`).join('');el.value=String(current);
+  const years = reportingYears();
+  fillYearSelect('managementYear', years, years[0]);
 }
 function renderManagement() {
   if (!byId('managementMetrics')) return;
@@ -5247,7 +5249,7 @@ function mantraMoney(amount) { return decimal(amount,2)+' Kč'; }
 function renderMantraLedger() {
   const box=byId('mantraLedger');if(!box)return;
   const year=val('mantraLedgerYear')||'',status=val('mantraLedgerStatus')||'all';
-  const all=state.deals.filter(isMantraDeal),years=[...new Set(all.map(d=>yearOf(d.date)))].filter(Boolean).sort((a,b)=>b-a);
+  const all=state.deals.filter(isMantraDeal),years=reportingYears();
   const rows=all.filter(d=>(!year||yearOf(d.date)===+year)&&(status==='all'||(status==='paid')===dealPaid(d))).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const sum=fn=>rows.reduce((a,d)=>a+fn(d),0),extras=(state.managementPayouts||[]).filter(x=>x.partnerId==='mantra'&&(!year||yearOf(x.date)===+year));
   box.innerHTML=`<div class="toolbar"><div><h3>Mantra · příjmy ze spolupráce</h3><p class="note">Pojištění 67 % · investice a FKI 50 %. Plné BJ zůstávají v záznamu, do vašeho výkonu jde váš podíl. Přijatá provize je vaše skutečná částka bez dalšího krácení. Ostatní druhy obchodů se nemění.</p></div><div class="filters"><select id="mantraLedgerYear" onchange="renderMantraLedger()"><option value="">Všechny roky</option>${years.map(y=>`<option ${String(y)===year?'selected':''} value="${y}">${y}</option>`).join('')}</select><select id="mantraLedgerStatus" onchange="renderMantraLedger()">${[['all','Všechny obchody'],['unpaid','Čeká na výplatu'],['paid','Vyplacené']].map(([v,t])=>`<option value="${v}" ${status===v?'selected':''}>${t}</option>`).join('')}</select></div></div><div class="metric-strip"><div class="metric"><span class="note">Plné BJ</span><b>${decimal(sum(dealGrossBJ))}</b></div><div class="metric"><span class="note">Moje BJ</span><b>${decimal(sum(dealBJ))}</b></div><div class="metric"><span class="note">Očekáváno u nevyplacených</span><b>${mantraMoney(sum(d=>dealExpectedCommission(d)))}</b></div><div class="metric"><span class="note">Skutečně přijato u obchodů</span><b>${mantraMoney(sum(dealPaidActualCommission))}</b></div></div><div class="table-wrap"><table><thead><tr><th>Klient / obchod</th><th>Datum obchodu</th><th>Plné BJ</th><th>Můj podíl</th><th>Moje BJ</th><th>Očekávaný příjem</th><th>Skutečně přijato</th><th>Výplata</th><th>Akce</th></tr></thead><tbody>${rows.map(d=>`<tr><td><b>${esc(clientName(findClient(d.clientId)))}</b><br>${esc(d.product||d.category||'')} · ${esc(d.company||'')}${d.hidden?' · skrytý obchod':''}</td><td>${esc(d.date||'')}</td><td>${decimal(dealGrossBJ(d))}</td><td>${num(mantraDealShare(d)*100)} %</td><td>${decimal(dealBJ(d))}</td><td>${mantraMoney(dealCash(d))}</td><td>${dealPaid(d)&&dealActualCommissionIsSet(d)?mantraMoney(dealActualCommission(d)):'—'}</td><td><span class="badge ${dealPaid(d)?'green':'orange'}">${dealPaid(d)?'Vyplaceno':'Bez záznamu výplaty'}</span><br>${dealPaid(d)?esc(d.mantraPaidDate||''):''}${dealPaid(d)&&!dealActualCommissionIsSet(d)?'<br>Doplňte skutečnou částku':''}<br>${esc(d.mantraPaymentNote||'')}${d.mantraPaymentHistory?.length?`<details><summary>Historie (${d.mantraPaymentHistory.length})</summary>${d.mantraPaymentHistory.map(h=>`<p>${esc(h.changedAt)} · ${h.paid?'vyplaceno':'oprava stavu'} · ${mantraMoney(h.amount)} · ${esc(h.date||'')} · ${esc(h.note||'')}</p>`).join('')}</details>`:''}</td><td><button class="btn slim" onclick="openMantraPayment(${Number(d.id)},true)">${dealPaid(d)?'Upravit výplatu':'Zapsat přijetí'}</button>${dealPaid(d)?`<button class="btn slim" onclick="openMantraPayment(${Number(d.id)},false)">Opravit stav</button>`:''}<button class="btn slim" onclick="openDealModal(${Number(d.clientId)},${Number(d.id)})">Obchod</button></td></tr>`).join('')||'<tr><td colspan="9">Zatím žádné obchody ve správě Mantry v tomto výběru.</td></tr>'}</tbody></table></div>${extras.length?`<details><summary>Samostatné přijaté platby ve Správě (${extras.length})</summary><p class="note">Tyto platby nejsou přiřazené k obchodům, proto nejsou přičtené do součtu výše. Před označením obchodu ověřte, zda už zde není jeho výplata.</p>${extras.map(x=>`<p>${esc(x.date)} · ${mantraMoney(x.amount)} · ${esc(x.note||'')}</p>`).join('')}</details>`:''}`;
@@ -11091,28 +11093,7 @@ function annualAnalysis_yearFromDate(v) {
   return Number.isFinite(y) ? y : 0;
 }
 function annualAnalysis_analysisYearList() {
-  const now = new Date().getFullYear(),
-    years = new Set([now]);
-  (state.deals || []).forEach(d => {
-    const y = annualAnalysis_yearFromDate(d.date);
-    if (y >= annualAnalysis_ANALYSIS_YEAR_START) years.add(y);
-  });
-  (state.analysisEntries || []).forEach(r => {
-    const y = annualAnalysis_yearFromDate(r.date);
-    if (y >= annualAnalysis_ANALYSIS_YEAR_START) years.add(y);
-  });
-  (state.activities || []).forEach(r => {
-    const y = annualAnalysis_yearFromDate(r.date);
-    if (y >= annualAnalysis_ANALYSIS_YEAR_START) years.add(y);
-  });
-  (state.referrals || []).forEach(r => {
-    const y = annualAnalysis_yearFromDate(r.date);
-    if (y >= annualAnalysis_ANALYSIS_YEAR_START) years.add(y);
-  });
-  const max = Math.max(now, ...years);
-  const out = [];
-  for (let y = annualAnalysis_ANALYSIS_YEAR_START; y <= max; y++) out.push(y);
-  return out;
+  return reportingYears().reverse();
 }
 function annualAnalysis_analysisYearSelection() {
   state.settings = state.settings || {};
@@ -16733,7 +16714,7 @@ let scenario_editableScope = '';
 let fkiEditor_editingFkRecordKey = '',
   fkiEditor_editingFkClientId = null;
 const fundIdentity_previousFkFundItems = collectFkFunds;
-const annualAnalysis_ANALYSIS_YEAR_START = 2022;
+
 const annualAnalysis_ANALYSIS_MONTH_LABELS = ['Led', 'Úno', 'Bře', 'Dub', 'Kvě', 'Čer', 'Čvc', 'Srp', 'Zář', 'Říj', 'Lis', 'Pro'];
 const annualAnalysis_ANALYSIS_YEAR_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#dc2626', '#0891b2', '#db2777', '#475569'];
 let annualAnalysis_analysisBusinessChart = null;

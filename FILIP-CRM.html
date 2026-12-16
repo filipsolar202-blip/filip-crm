@@ -356,7 +356,7 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
         <div class="card span-5">
           <div class="eyebrow">Nastavení roku</div><h2>Roční cíle</h2>
           <div class="form-grid">
-            <div class="field"><label>Rok</label><input id="planYear" type="number" onchange="setVal('chartYear',this.value);renderPlanForm();renderPlanProgress()"></div>
+            <div class="field"><label>Rok</label><select id="planYear" onchange="if (+this.value <= new Date().getFullYear()) setVal('chartYear',this.value);renderPlanForm();renderPlanProgress()"></select></div>
             <div class="field"><label>Celkový roční cíl BJ (volitelné)</label><input id="planTotalBj" type="number" min="0" placeholder="Jinak součet dílčích plánů BJ"></div><div class="field"><label>Cíl AUM v Kč</label><input id="planAum" type="number" min="0"></div><div class="field"><label>Koeficient</label><input id="planBjCoef" type="number"></div>
             <div class="field"><label>Noví klienti</label><input id="planClients" type="number"></div>
             <div class="field"><label>Investice objem Kč</label><input id="planInvestment" type="number"></div>
@@ -840,6 +840,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/mobile-merge.js"></script>
 <script src="assets/js/mobile-drive.js?v=2026.12.16-2"></script>
 <script src="assets/js/work-diary.js?v=4"></script>
-<script src="assets/js/crm.js?v=2026.12.16-storage-2"></script>
+<script src="assets/js/crm.js?v=2026.12.16-years-1"></script>
 </body>
 </html>
