@@ -9,7 +9,6 @@
 
 <link rel="stylesheet" href="assets/css/life-crm.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/crm.css?v=2026.12.15-faze">
-<link rel="stylesheet" href="assets/css/work-diary.css?v=2">
 <link rel="stylesheet" href="assets/css/insurance-claims.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/workflow-automation.css?v=2026.11.23-2">
 <link rel="stylesheet" href="assets/css/work-measurement.css?v=2026.11.23-2">
@@ -28,7 +27,6 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
     <div class="brand"><div class="logo"><img src="fairlife-lion-watermark.png" alt=""></div><div><h1>FILIP CRM</h1></div></div>
     <nav class="tabs" aria-label="Hlavní navigace">
       <span class="nav-group-label">Přehled</span>
-      <button class="tab" data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>Kalendář <span id="diaryCount">0</span></button>
       <button class="tab active" data-view="dashboard"><span class="nav-icon">⌂</span>Dashboard</button>
       <button class="tab" data-view="clients"><span class="nav-icon">◎</span>Klienti</button>
       <span class="nav-group-label">Obchod</span>
@@ -448,15 +446,8 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
       </div>
     </section>
 
-    <section id="calendar" class="view">
-      <div class="card"><div class="diary-toolbar"><h2>Kalendář · Filip pracovní</h2><span id="diaryTodayCount"></span></div>
-        <iframe id="workCalendarFrame" title="Diář Filip pracovní" data-src="https://calendar.google.com/calendar/embed?src=4c5sjddqejkk65ghl68dd1tl64%40group.calendar.google.com&amp;ctz=Europe%2FPrague&amp;mode=WEEK"></iframe></div>
-      <div class="card"><div class="diary-toolbar"><h2>Úkoly a schůzky na den <span id="diaryRemaining" class="badge blue"></span></h2>
-        <button class="btn" data-diary-action="today">Dnes</button><input id="diaryDate" type="date" aria-label="Datum seznamu úkolů"></div>
-        <div id="diaryBody"></div></div>
-      <details class="card"><summary>Propojení s Google Kalendářem</summary><div id="workCalendarConnection"></div></details></section>
     <section id="settings" class="view">
-      <div class="actions"><button class="btn" onclick="showView('calendar')">Otevřít pracovní kalendář</button><a class="btn" target="_blank" rel="noopener" href="./FILIP-CRM.html">↗ Nové okno CRM</a></div><div id="backupCalendarConnection"><div id="calendarSyncPanel" class="card" style="margin-bottom:16px"></div></div>
+      <div class="actions"><a class="btn" target="_blank" rel="noopener" href="./FILIP-CRM.html">↗ Nové okno CRM</a></div><div id="backupCalendarConnection"><div id="calendarSyncPanel" class="card" style="margin-bottom:16px"></div></div>
       <div class="grid">
         <div class="card span-7">
           <div id="diskBanner" class="disk-banner"></div>
@@ -842,12 +833,12 @@ body{font-family:Fustat,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}b
 <script src="assets/js/insurance-terminations.js?v=2026.12.15-vypoved"></script>
 <script src="assets/js/client-library.js?v=2026.12.03-timeline"></script>
 <script src="assets/js/calendar-sync-core.js?v=2026.11.23-2"></script>
-<script src="assets/js/calendar-sync.js?v=2026.12.15-schuzky"></script>
+<script src="assets/js/calendar-sync.js?v=2026.12.16-tasks"></script>
 <script src="assets/js/practice-automation.js?v=2026.11.23-2"></script>
 <script src="assets/js/fki-estimates.js?v=2026.12.02-2"></script>
 <script src="assets/js/mobile-merge.js"></script>
 <script src="assets/js/mobile-drive.js"></script>
-<script src="assets/js/work-diary.js?v=3"></script>
-<script src="assets/js/crm.js?v=2026.12.15-bj"></script>
+<script src="assets/js/work-diary.js?v=4"></script>
+<script src="assets/js/crm.js?v=2026.12.16-tasks"></script>
 </body>
 </html>

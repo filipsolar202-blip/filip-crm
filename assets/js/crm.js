@@ -15,7 +15,6 @@ function renderActiveView() {
 function renderActiveViewContent() {
   const active = document.querySelector('.view.active')?.id || 'dashboard',
     renders = {
-      calendar: [['Kalendář', renderWorkCalendar]],
       dashboard: [['Dashboard', renderDashboard]],
       tasks: [['Úkoly', CrmTasks.render]],
       clients: [['Klienti', renderClients]],
@@ -39,7 +38,7 @@ function renderActiveViewContent() {
       plan: [['Roční plán', renderPlanForm], ['Plnění plánu', renderPlanProgress], ['Segmenty plánu', renderPlanSegments], ['Provize plánu', renderPlanCommission]],
       settings: [['Nastavení', renderSettings]]
     };
-  WorkDiary.badge();
+  WorkDiary.start();
   (renders[active] || []).forEach(([name, fn]) => renderPart(name, fn));
   CrmWorkflow.mount();
 }
@@ -3308,6 +3307,7 @@ function renderDuplicateWarnings() {
   el.innerHTML = `<thead><tr><th>Typ duplicity</th><th>Klient</th><th>Detail</th><th>Oprava</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="4" class="note">Vypadá to čistě. Nenašel jsem stejné klienty, smlouvy ani obchody.</td></tr>'}</tbody>`;
 }
 function showView(id, options = {}) {
+  if (id === 'calendar') id = 'settings';
   const jumpToTasks = id === 'tasks';
   if (jumpToTasks) id = 'dashboard';
   if (!CrmLoans.flush()) return;
@@ -8908,13 +8908,7 @@ function googleCalendarUrl(a) {
   });
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
-function renderWorkCalendar() {
-  WorkDiary.mount();
-  byId('workCalendarConnection').append(byId('calendarSyncPanel'));
-  CrmCalendar.mount();
-}
 function renderSettings() {
-  if(document.querySelector('#settings.view.active'))byId('backupCalendarConnection').append(byId('calendarSyncPanel'));
   if (typeof CrmCalendar !== 'undefined') CrmCalendar.mount();
   setVal('settingsCoef', state.settings.bjCoef || 150);
   setVal('gsyncUrl', localStorage.getItem(GOOGLE_SYNC_URL_KEY) || '');
