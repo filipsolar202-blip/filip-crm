@@ -167,14 +167,21 @@ const MobileDrive = (() => {
     const mime=({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg'})[ref.split('.').pop().toLowerCase()];
     return URL.createObjectURL(new Blob([entry.content],{type:mime||'application/octet-stream'}));
   }
+  function desktopEditing(){
+    return diskSaveInFlight || !diskLoadDone || document.hidden ||
+      document.querySelector('.modal.show,.modal.active,.modal.open,[role="dialog"][open]') ||
+      document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
+  }
   async function desktop(){
-    if(mobile||desktopBusy||diskSaveInFlight||!diskLoadDone||document.hidden||document.querySelector('.modal.show,.modal.active,.modal.open'))return;
+    if(mobile||desktopBusy||desktopEditing())return;
     desktopBusy=true;
     try{
-      const seen=state._mobileApplied||[];
       const resp=await fetch(DISK_STORAGE_URL+'/mobile-changes',{cache:'no-store'});
       if(!resp.ok)return;
-      const batches=await resp.json();let changed=false;const errors=[];
+      const batches=await resp.json();
+      if(desktopEditing())return;
+      const seen=state._mobileApplied||[];
+      let changed=false;const errors=[];
       for(const batch of batches.sort(compare)){
         if(seen.includes(batch.id))continue;
         try{state=MobileMerge.apply(state,batch);changed=true;}catch(e){errors.push(e.message);}

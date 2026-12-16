@@ -38,7 +38,9 @@ on «event GURLGURL» incomingURL
   end repeat
   set pdfFile to missing value
   set pdfDocument to messageData's objectForKey:"pdfDocument"
-  if pdfDocument is not missing value and pdfDocument is not (current application's NSNull's null()) then set pdfFile to my makePDF(pdfDocument)
+  if pdfDocument is not missing value then
+   if (pdfDocument's isKindOfClass:(current application's NSDictionary)) as boolean then set pdfFile to my makePDF(pdfDocument)
+  end if
   tell application "Mail"
    set availableAddresses to {}
    repeat with mailAccount in accounts

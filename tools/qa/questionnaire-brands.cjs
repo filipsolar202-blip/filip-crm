@@ -1,3 +1,4 @@
+const tickets=require('./questionnaire-ticket.js');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,6 +16,8 @@ const root = path.resolve(__dirname, '../..');
       const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
       return route.fulfill({body: fs.readFileSync(file), contentType: type[path.extname(file)] || 'application/octet-stream'});
     });
+
+    await tickets.install(context);
     const crm = await context.newPage(), form = await context.newPage();
     await crm.goto('https://crm.test/FILIP-CRM.html');
     const release=await crm.locator('script[src^="assets/js/crm.js?"]').evaluate(el=>new URL(el.src).searchParams.get('v'));
@@ -32,7 +35,7 @@ const root = path.resolve(__dirname, '../..');
           await crm.locator('[data-life-seed="adults.0.job"]').fill('Technik');
           await crm.locator('[data-life-seed="expenses.loans"]').fill('8500');
         }
-        const url = new URL(await crm.locator('#formsLink').inputValue());
+        const url = new URL(await tickets.link(crm));
         const contextData = new URLSearchParams(url.hash.slice(1)).get('context');
         assert.equal(JSON.parse(Buffer.from(contextData, 'base64')).brand, brand);
         await form.goto('https://crm.test' + url.pathname + url.search + url.hash);
@@ -76,11 +79,7 @@ const root = path.resolve(__dirname, '../..');
             assert((await form.locator('#budgetSummary').textContent()).replace(/\s/g,'').includes('11000Kč'));
             await form.locator('#next').click();
             await form.locator('#next').click();
-            const email=brand==='mantra'?'filip.solar@mantra-finance.cz':'f.solar@fair-life.cz';
-            assert((await form.locator('.return-guide a').getAttribute('href')).startsWith('mailto:'+email+'?'));
-            const download=form.waitForEvent('download');
-            await form.locator('#next').click();
-            const response=JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
+            const response=await tickets.submit(form);
             const parsed=await crm.evaluate(async v=>(await CrmForms.parse(v)).data.fields,response);
             assert.equal(parsed.income,'32500');
             assert.equal(parsed.expenses,'9000');

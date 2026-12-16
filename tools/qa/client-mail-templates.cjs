@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const context={window:{}};vm.runInNewContext(fs.readFileSync('assets/js/client-mail-templates.js','utf8'),context);
-const t=context.window.ClientMailTemplates,url='https://example.invalid/personal-link';assert.equal(t.formIds.length,10);
+const t=context.window.ClientMailTemplates,url='https://example.invalid/personal-link';assert.deepEqual(Array.from(t.formIds).sort(),['car','claims','consumer','family','investment-first','investments','liability','life','life-first','loans','pets','property','travel']);
 for(const formId of t.formIds)for(const tone of ['formal','informal'])for(const anniversary of [false,true]){
  const d=t.build({formId,tone,url,anniversary,product:'Test smlouva'});
  assert(d.subject&&!d.subject.includes('undefined'));assert.equal(d.body.split(url).length,2);
@@ -11,4 +11,4 @@ for(const formId of t.formIds)for(const tone of ['formal','informal'])for(const 
 }
 assert.throws(()=>t.build({formId:'unknown'}));
 assert(!t.build({formId:'investments',anniversary:true}).body.includes('od pojišťovny'));
-console.log('PASS all 10 questionnaire templates × 2 tones × standard/contract contexts, return instructions and single signature.');
+console.log('PASS all questionnaire templates × 2 tones × standard/contract contexts, return instructions and single signature.');

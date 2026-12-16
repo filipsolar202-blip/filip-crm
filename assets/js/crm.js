@@ -769,7 +769,7 @@ async function mergeConcurrentDiskSave() {
   const response=await fetch(DISK_STORAGE_URL+'/state',{cache:'no-store'});
   if(!response.ok)throw Error('Nelze načíst změnu z dalšího okna.');
   const payload=await response.json();
-  if(!payload.ok || !payload.state || !payload.revision)return false;
+  if(!payload.ok || !payload.state || !payload.revision || payload.revision === diskRevision)return false;
   const remote=normalizeState(payload.state), remoteText=JSON.stringify(remote);
   const local=JSON.stringify(state);
   await preserveBrowserCopy(local,remoteText);
@@ -6968,14 +6968,14 @@ function deleteClient() {
     pilot.updatedAt = new Date().toISOString();
   });
   state.clients = state.clients.filter(x => x.id !== c.id);
-  state.contracts = state.contracts.filter(x => x.clientId !== c.id);
-  state.deals = state.deals.filter(x => x.clientId !== c.id);
-  state.opportunities = state.opportunities.filter(x => x.clientId !== c.id);
+  state.contracts = state.contracts.filter(x => String(x.clientId) !== String(c.id));
+  state.deals = state.deals.filter(x => String(x.clientId) !== String(c.id));
+  state.opportunities = state.opportunities.filter(x => String(x.clientId) !== String(c.id));
   state.notes = state.notes.map(n => String(n.clientId) === String(c.id) ? {
     ...n,
     clientId: null
   } : n);
-  state.activities = state.activities.filter(x => x.clientId !== c.id);
+  state.activities = state.activities.filter(x => String(x.clientId) !== String(c.id));
   state.analysisEntries = (state.analysisEntries || []).map(a => String(a.clientId) === String(c.id) ? {
     ...a,
     clientId: null

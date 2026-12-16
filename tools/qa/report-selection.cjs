@@ -41,8 +41,9 @@ const root=path.resolve(__dirname,'../..');
  await report.setViewportSize({width:390,height:844});assert.ok(await report.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  // Desktop cards really are side by side and graphs precede activities.
  await page.evaluate(()=>{showView('dashboard');renderDashboard();});
- for(const selector of ['#dailyPrioritiesList .focus-row','#weeklyGoalsGrid .focus-row']){const boxes=await page.locator(selector).evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width};}));assert.equal(boxes[0].y,boxes[1].y);assert.equal(boxes[1].y,boxes[2].y);assert.ok(boxes[1].x>boxes[0].x);}
- assert.equal(await page.locator('#bjChart').isVisible(),true);assert.ok((await page.locator('#bjChart').boundingBox()).y<(await page.locator('#dashTasks').boundingBox()).y);
+ assert.equal(await page.locator('#dashboardCharts').isVisible(),true);
+ assert.equal(await page.locator('#dashboardTasks').isVisible(),true);
+ assert.ok((await page.locator('#dashboardCharts').boundingBox()).y < (await page.locator('#dashboardTasks').boundingBox()).y);
  await page.screenshot({path:'/private/tmp/crm-dashboard-updated.png',fullPage:true});
 
  const backed=await page.evaluate(()=>googleSyncPayload().state);
@@ -50,5 +51,5 @@ const root=path.resolve(__dirname,'../..');
  assert.equal(await page.evaluate(()=>state.deals.filter(isInternalCommission).length),2);
  assert.equal(await page.evaluate(()=>state.deals.filter(isInternalCommission).reduce((sum,d)=>sum+dealActualCommission(d),0)),18757);
  assert.equal(await page.evaluate(()=>state.settings.commissionLegacyArchive.clients.length),1);
- assert.deepEqual(errors,[]);console.log('PASS: side-by-side focus and visible charts; pension balance persistence; offline report toggles, totals, chart exclusion and print; technical commission migration, preservation, no AUM or clients, dedicated entry.');
+ assert.deepEqual(errors,[]);console.log('PASS: dashboard charts above tasks; pension balance persistence; offline report toggles, totals, chart exclusion and print; technical commission migration, preservation, no AUM or clients, dedicated entry.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -18,3 +18,26 @@ assert.equal(mac.notes.length,0);
 mac.clients=[];
 assert.throws(()=>merge.apply(mac,batch),/Kolize/);
 console.log('OK: independent edits, replay, same field conflict and deleted client');
+
+async function checkFormOpenedDuringSync() {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  let editing = false, rendered = 0;
+  const context = {
+    URLSearchParams, location:{search:''}, navigator:{userAgent:'Mac'},
+    document:{querySelector:()=>editing, hidden:false}, diskLoadDone:true, diskSaveInFlight:false,
+    DISK_STORAGE_URL:'test', state:structuredClone(phone), MobileMerge:merge,
+    renderAll:()=>{ rendered++; }, saveStateToDisk:async()=>{},
+    fetch:async()=>({ok:true,json:async()=>{ editing=true; return [batch]; }})
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../../assets/js/mobile-drive.js'),'utf8'),context);
+  await vm.runInNewContext('MobileDrive.desktop()',context);
+  assert.equal(rendered,0);
+  assert.equal(context.state.notes.length,0);
+  editing=false;
+  context.fetch=async()=>({ok:true,json:async()=>[batch]});
+  await vm.runInNewContext('MobileDrive.desktop()',context);
+  assert.equal(rendered,1);
+  assert.equal(context.state.notes.length,1);
+}
+checkFormOpenedDuringSync().catch(error=>{console.error(error);process.exitCode=1;});
