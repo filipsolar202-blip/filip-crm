@@ -310,11 +310,11 @@ c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.clos
   })];
   const combined={contracts:[],loans:[],investments:[],pensions:[]};
   for(const {person,rows} of people){
-   const name=clientName(person),chosen=new Set(rows.investments.filter(r=>r.selected).map(r=>r.id));
+   const name=clientName(person),chosen=new Map(rows.investments.filter(r=>r.selected).map(r=>[r.id,r.note]));
    const label=item=>shared?{...item,product:item.product+' · '+name}:item;
    const active=d.sections.investments?clientOutput_xClientInvestments(person).filter(x=>chosen.has(key(x))):[];
-   holdings.push(...active.map(label));
-   if(d.sections.investments)pending.push(...clientOutput_xPendingInvestments(person).filter(x=>chosen.has('pending|'+x.kind+'|'+x.id)).map(label));
+   holdings.push(...active.map(x=>({...label(x),reportNote:chosen.get(key(x))})));
+   if(d.sections.investments)pending.push(...clientOutput_xPendingInvestments(person).filter(x=>chosen.has('pending|'+x.kind+'|'+x.id)).map(x=>({...label(x),reportNote:chosen.get('pending|'+x.kind+'|'+x.id)})));
    for(const [g,list] of Object.entries(rows))combined[g].push(...list.filter(r=>r.selected).map(label));
    const pen=d.sections.pensions?rows.pensions.filter(r=>r.selected):[];
    totals.push({name,...portfolioTotals(active,pen)});
@@ -350,7 +350,7 @@ c.completeClientReport.updatedAt=new Date().toISOString();if(draft.sections.clos
    content+=section('loans',table(['Produkt / společnost','Počáteční výše','Sjednáno','Měsíční splátka / vklad',...(rates?['Aktuální úroková sazba']:[]),...(days?['Den platby']:[]),'Poznámka'],
     loans.map(r=>[r.product+' · '+r.company,money(r.initial),date(r.date),money(r.payment),...(rates?[r.mortgage?displayRate(r.rate):'—']:[]),...(days?[r.mortgage?'—':r.day||'Neuvedeno']:[]),r.note])));
   }
-  if(d.sections.investments)content+=section('investments',inv+d.rows.investments.filter(r=>r.selected&&r.note).map(r=>`<p><b>${esc(r.product)}</b> · ${esc(r.note)}</p>`).join(''));
+  if(d.sections.investments)content+=section('investments',inv);
   if(d.sections.pensions)content+=section('pensions',table(['Produkt','Společnost','Od kdy','Aktuální zůstatek','Zůstatek ke dni','Poznámka'],d.rows.pensions.filter(r=>r.selected).map(r=>[r.product,r.company,date(r.date),money(r.value),date(r.valueDate),r.note]))+`<aside class=complete-cta><h3>${t('Jak může vypadat Váš státní důchod?','Jak může vypadat Tvůj státní důchod?')}</h3><p>V aplikaci IDA od ČSSZ si po přihlášení ${t('ověříte','ověříš')} evidované doby pojištění a orientační odhad důchodu. Konečná výše se stanoví až při jeho přiznání.</p><a href="https://eportal.cssz.cz/web/portal/-/sluzby/informativni-duchodova-aplikace" target="_blank" rel="noopener noreferrer">Otevřít IDA na ePortálu ČSSZ ↗</a></aside>`);
   if(d.sections.closing)content+=`<section class=complete-cta><h2>${t('Aby se v tom vyznali i Vaši blízcí','Aby se v tom vyznali i Tvoji blízcí')}</h2><p>${esc(d.closing).replace(/\n/g,'<br>')}</p><a class=complete-button href="${esc(familyLink(c,d))}" target="_blank" rel="noopener noreferrer">Zajímá mě dědický a krizový plán</a><p class=note>Po vyplnění stačí kliknout na „Předat vyplněný dotazník poradci“.</p></section>`;
   return `<!doctype html><html lang=cs><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><title>Finanční přehled · ${esc(d.contact.name)}</title><style>${styles}\n${css()}</style></head><body><nav class=complete-tools><button onclick="window.print()">Tisk / Uložit PDF</button></nav><main class=complete-wrap>${content}<footer>${isMantra?'Mantra':'Filip Solár · FairLife'} · ${esc(clientSenderEmail(c))}<br>Údaje odpovídají evidenci k ${date(today())}. Pokud se něco změnilo, společně přehled upravíme.</footer></main>${d.sections.investments?scripts+'<script>('+installFundPrintLayout.toString()+')();</script>':''}</body></html>`;

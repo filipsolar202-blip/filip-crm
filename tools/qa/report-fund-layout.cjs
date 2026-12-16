@@ -105,6 +105,23 @@ const fkiNames = ['Beta Avant', 'Zebra Avant', 'Alfa Codya', 'Omega Codya', 'Bet
       assert.deepEqual(cards.map(title => names.find(name => title.includes(name))), names, 'rendered CRM ' + kind + ' cards');
     }
 
+    const noteReport = await page.evaluate(() => {
+      const client=findClient(1), draft=CrmCompleteReport.defaults(client);
+      const fund=draft.rows.investments.find(row=>row.product==='Beta Cyrrus');
+      fund.note='První řádek <text>\nDruhý řádek';
+      return CrmCompleteReport.html(client,draft);
+    });
+    const notePage=await context.newPage();
+    await notePage.setContent(noteReport);
+    for(const media of ['screen','print']){
+      await notePage.emulateMedia({media});
+      const note=notePage.locator('.report-client-note');
+      assert.equal(await note.count(),1);
+      assert.equal(await note.isVisible(),true);
+      assert.equal(await note.locator('xpath=ancestor::article[1]//h3').textContent(),'Beta Cyrrus');
+      assert.ok((await note.textContent()).includes('První řádek <text>\nDruhý řádek'));
+    }
+    await notePage.close();
     const html = await page.evaluate(() => clientOutput_xReportHtml(findClient(1), {summary: true, investments: true, fki: true, notice: true}));
     fs.writeFileSync('/private/tmp/crm-report-fund-layout.html', html);
     const report = await context.newPage(); report.on('pageerror', error => errors.push('REPORT: ' + error.message));
