@@ -13,13 +13,22 @@ const baselineScript=process.env.CRM_QA_SCRIPT_REF?require('node:child_process')
  data.contracts.push(
   {id:70,clientId:2,type:'auto',company:'QA pojišťovna',product:'QA vozidlo',number:'QA-AUTO',amount:'5062',status:'vyrizeno'},
   {id:71,clientId:2,type:'život',company:'QA pojišťovna',product:'QA život',number:'QA-LIFE',amount:'1200',status:'vyrizeno'},
-  {id:72,clientId:2,type:'hypotéka',company:'QA banka',product:'QA hypotéka',number:'QA-LOAN',amount:'2000000',status:'vyrizeno'},
+  {id:72,clientId:2,type:'hypotéka',company:'QA banka',product:'QA hypotéka',number:'QA-LOAN',caseVolume:4500000,amount:'25289',rate:'4,94',status:'vyrizeno'},
   {id:73,clientId:2,type:'investice',company:'QA investice',product:'QA běžný fond',number:'QA-INV',amount:'10000',status:'vyrizeno'},
   {id:74,clientId:2,type:'DIP',company:'QA DIP',product:'QA penzijní účet',number:'QA-DIP',amount:'500',pensionCurrent:0,pensionInvested:0,pensionMonthlyPayment:500,status:'vyrizeno'}
  );
  await context.addInitScript(data=>{if(location.hostname==='crm.test'&&!localStorage.getItem('filip_crm_main_v1'))localStorage.setItem('filip_crm_main_v1',JSON.stringify(data));},data);
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
  await page.goto('https://crm.test/FILIP-CRM.html');await page.waitForFunction(()=>typeof pensionStoreValuation==='function');
+ const mortgage=await page.evaluate(()=>{
+  const client=findClient(2),data=CrmCompleteReport.defaults(client);
+  const html=CrmCompleteReport.html(client,data);
+  const section=new DOMParser().parseFromString(html,'text/html').querySelector('.complete-loans');
+  return {labels:section.querySelector('thead').textContent,row:section.querySelector('tbody').textContent.replace(/\s/g,'')};
+ });
+ assert.match(mortgage.labels,/Aktuální úroková sazba/);
+ assert.doesNotMatch(mortgage.labels,/Den platby/);
+ assert.match(mortgage.row,/4500000Kč/);assert.match(mortgage.row,/25289Kč/);assert.match(mortgage.row,/4,94%/);
  // Use rendered visibility: hidden=true alone is insufficient when .field overrides display.
  const assertPensionFields=async(visible,label)=>{
   assert.equal(await page.locator('#sPensionFields').isVisible(),visible,label+' rendered visibility');
