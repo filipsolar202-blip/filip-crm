@@ -1,13 +1,15 @@
+const tickets=require('./questionnaire-ticket.js');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium,launchOptions}=require('./runtime.cjs'),root=path.resolve(__dirname,'../..'),fixture=require('./fixture.cjs');
 (async()=>{const b=await chromium.launch(launchOptions);try{
  const ctx=await b.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
  await ctx.route('**/*',r=>{const u=new URL(r.request().url()),f=path.join(root,decodeURIComponent(u.pathname));if(u.hostname==='crm.test'&&f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile())return r.fulfill({body:fs.readFileSync(f),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'});return r.abort();});
+ await tickets.install(ctx);
  const seed=structuredClone(fixture);seed.opportunities=[];seed.activities=[];seed.deals=[];
  await ctx.addInitScript(s=>{if(location.hostname==='crm.test'&&!localStorage.getItem('filip_crm_main_v1'))localStorage.setItem('filip_crm_main_v1',JSON.stringify(s));},seed);
  const p=await ctx.newPage(),errors=[],dialogs=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});await p.goto('https://crm.test/FILIP-CRM.html');await p.waitForFunction(()=>typeof state==='object');
- await p.locator('[data-view="forms"]').click();assert.equal(await p.locator('.forms-grid article').count(),10);assert.equal(await p.locator('.forms-grid .badge').count(),1);
- await p.evaluate(()=>CrmForms.prepare('life',1));const url=await p.locator('#formsLink').inputValue();assert(!url.includes('Alfa'));assert(url.includes('#request='));assert.equal(await p.evaluate(()=>state.opportunities.length),0);
+ await p.locator('[data-view="forms"]').click();assert.equal(await p.locator('.forms-grid article').count(),12);assert.equal(await p.getByRole('button',{name:'Vyplnit s klientem',exact:true}).count(),11);
+ await p.evaluate(()=>CrmForms.prepare('life',1));const url=await tickets.link(p);assert(!url.includes('Alfa'));assert(url.includes('#request='));assert.equal(await p.evaluate(()=>state.opportunities.length),0);
  await p.locator('#formsReminder').fill('2099-01-01');await p.locator('#formsConfirm').click();const request=await p.evaluate(()=>findClient(1).clientForms[0].id);
  assert.deepEqual(await p.evaluate(()=>({n:state.opportunities.length,s:state.opportunities[0].status,last:clientLastContact(findClient(1))===state.opportunities[0].lastContactDate,rem:state.activities.filter(a=>!a.completed).length})),{n:1,s:'Opportunity',last:true,rem:1});
  await p.evaluate(()=>CrmForms.sent());assert.equal(await p.evaluate(()=>state.opportunities.length),1);
