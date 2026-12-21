@@ -1,0 +1,58 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium,launchOptions} = require('./runtime.cjs');
+const root = path.resolve(__dirname,'../..');
+(async () => {
+  const browser = await chromium.launch(launchOptions);
+  try {
+    const ctx = await browser.newContext();
+    const fixture = require('./fixture.cjs');
+    let answer;
+    await ctx.route('**/*',route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/form-inbox') return route.fulfill({json:url.search ? {ok:true,answer,receivedAt:Date.now()} : {ok:true,ids:answer?[answer.crmFormRequest]:[]}});
+      if (url.pathname === '/form-ticket') {
+        assert.equal(route.request().postDataJSON().formId,'life-health');
+        return route.fulfill({json:{ok:true,signature:'test',expires:Date.now()+60000}});
+      }
+      if (url.hostname === 'script.google.com') {
+        const body = route.request().postDataJSON();
+        assert.equal(body.formId,'life-health');
+        answer = body.data;
+        return route.fulfill({json:{ok:true,request:answer.crmFormRequest}});
+      }
+      const file = path.join(root,url.pathname.replace(/^\/filip-crm\//,'/'));
+      if (!['crm.test','filipsolar202-blip.github.io'].includes(url.hostname) || !file.startsWith(root+path.sep) || !fs.existsSync(file)) return route.abort();
+      return route.fulfill({path:file});
+    });
+    await ctx.addInitScript(seed=>{
+      if(location.hostname==='crm.test'&&!localStorage.getItem('filip_crm_main_v1')) localStorage.setItem('filip_crm_main_v1',JSON.stringify(seed));
+    },fixture);
+    const crm = await ctx.newPage();
+    await crm.goto('https://crm.test/FILIP-CRM.html');
+    await crm.locator('[data-view="forms"]').click();
+    await crm.getByRole('button',{name:'Zdravotní dotazníky pojišťoven'}).click();
+    await crm.locator('#healthClient').selectOption('1');
+    await crm.locator('#healthPrepare').click();
+    await crm.locator('#healthRecord.show').waitFor();
+    const link = await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
+    const client = await ctx.newPage();
+    await client.goto(link);
+    await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
+    await client.getByRole('checkbox').check();
+    await client.getByRole('button',{name:'Předat dotazník poradci'}).click();
+    await client.getByText('Děkujeme za vyplnění!').waitFor();
+    await crm.reload();
+    await crm.waitForFunction(()=>findClient(1)?.clientForms?.some(r=>r.responses.length));
+    const result = await crm.evaluate(a=>{
+      const r=findClient(1).clientForms.at(-1);
+      return [r.responses.length,CrmHealthForms.accept(r.id,a,Date.now()),r.responses.length,CrmHealthForms.accept(r.id,{...a,insurer:'koop'},Date.now()),JSON.stringify(r).includes(a.pdf),findClient(2).clientForms?.length||0];
+    },answer);
+    assert.deepEqual(result,[1,true,1,false,false,0]);
+    await crm.evaluate(id=>CrmForms.openRecord(id),answer.crmFormRequest);
+    await crm.getByRole('button',{name:'Doplnit telefonicky'}).click();
+    await crm.getByText(/Testovací klient Alfa · Doplnit s klientem/).waitFor();
+    console.log('OK: osobní odkaz, předání PDF, automatické přiřazení, opakování, nesprávná pojišťovna a telefonické doplnění.');
+  } finally {await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

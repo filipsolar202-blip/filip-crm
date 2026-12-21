@@ -51,7 +51,7 @@ window.FormContext=(()=>{
    if(!response.ok||receipt.ok!==true||receipt.request!==request)throw Error(receipt.error||'Příjem se nepodařilo potvrdit.');
    const title=document.createElement('h2');title.textContent='Děkujeme za vyplnění!';
    dialog.style.cssText='max-width:min(420px,85vw);text-align:center;border:0;border-radius:20px;padding:32px;color:'+(brand==='mantra'?'#202478':'#174d70');
-   dialog.prepend(title);message.textContent='Dotazník byl doručen poradci. '+followUp;
+   dialog.prepend(title);message.textContent='Dotazník byl doručen poradci. '+followUp;return true;
   }catch(error){message.textContent='Předání není potvrzené. '+(error.message||'')+' Odpovědi jsou stále ve formuláři. Zkuste předání znovu.';}
   finally{sending=false;}
  }
