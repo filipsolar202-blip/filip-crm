@@ -1,6 +1,7 @@
 (() => {
   const params = new URLSearchParams(location.hash.slice(1));
   const key = params.get('insurer');
+  if (params.get('interactive')==='1' && ['nn','koop'].includes(key)) return;
   const product = Object.hasOwn(HealthForms, key) && HealthForms[key];
   const form = document.getElementById('upload');
   const instructions = document.getElementById('instructions');

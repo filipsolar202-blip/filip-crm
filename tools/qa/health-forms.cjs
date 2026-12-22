@@ -34,25 +34,41 @@ const root = path.resolve(__dirname,'../..');
     await crm.locator('[data-view="forms"]').click();
     await crm.getByRole('button',{name:'Zdravotní dotazníky pojišťoven'}).click();
     await crm.locator('#healthClient').selectOption('1');
+    const insurer=process.argv[2]||'nn';
+    await crm.locator('#healthProduct').selectOption(insurer);
+    if(insurer==='nn') await crm.locator('#healthScope').selectOption('base');
     await crm.locator('#healthPrepare').click();
     await crm.locator('#healthRecord.show').waitFor();
     const link = await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
     const client = await ctx.newPage();
     await client.goto(link);
-    await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
-    await client.getByRole('checkbox').check();
-    await client.getByRole('button',{name:'Předat dotazník poradci'}).click();
+    if(insurer==='nn'||insurer==='koop'){
+      const form=client.locator('#interactive');
+      for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) await form.locator('[name="'+name+'"]').fill(value);
+      await form.locator('[name="sex"]').selectOption('male');
+      await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':'smoke')+'"]').check();
+      await form.locator('textarea:visible').fill('Test kladné odpovědi');
+      for(const input of await form.locator('fieldset:visible input[value="no"]').all()){
+        if(!await input.locator('..').locator('..').locator('input:checked').count()) await input.check();
+      }
+      await form.getByRole('checkbox').check();
+      await form.getByRole('button').click();
+    }else{
+      await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
+      await client.locator('#upload').getByRole('checkbox').check();
+      await client.locator('#upload').getByRole('button',{name:'Předat dotazník poradci'}).click();
+    }
     await client.getByText('Děkujeme za vyplnění!').waitFor();
     await crm.reload();
     await crm.waitForFunction(()=>findClient(1)?.clientForms?.some(r=>r.responses.length));
     const result = await crm.evaluate(a=>{
       const r=findClient(1).clientForms.at(-1);
-      return [r.responses.length,CrmHealthForms.accept(r.id,a,Date.now()),r.responses.length,CrmHealthForms.accept(r.id,{...a,insurer:'koop'},Date.now()),JSON.stringify(r).includes(a.pdf),findClient(2).clientForms?.length||0];
+      return [r.responses.length,CrmHealthForms.accept(r.id,a,Date.now()),r.responses.length,CrmHealthForms.accept(r.id,{...a,insurer:'wrong'},Date.now()),a.pdf?JSON.stringify(r).includes(a.pdf):!CrmHealthForms.model(findClient(1)).includes('Test kladné odpovědi'),findClient(2).clientForms?.length||0];
     },answer);
     assert.deepEqual(result,[1,true,1,false,false,0]);
     await crm.evaluate(id=>CrmForms.openRecord(id),answer.crmFormRequest);
     await crm.getByRole('button',{name:'Doplnit telefonicky'}).click();
     await crm.getByText(/Testovací klient Alfa · Doplnit s klientem/).waitFor();
-    console.log('OK: osobní odkaz, předání PDF, automatické přiřazení, opakování, nesprávná pojišťovna a telefonické doplnění.');
+    console.log('OK',insurer,'– odeslání, příjem, izolace klienta, kontrola rizik a stavu.');
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

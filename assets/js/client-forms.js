@@ -104,7 +104,7 @@ window.CrmForms=(()=>{
     if(inboxDetails.has(id))continue;
     try{
      const {answer,receivedAt}=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));
-     if(answer?.type==='life-health-pdf'){if(CrmHealthForms.accept(id,answer,receivedAt))toast('Zdravotní dotazník přijat ke kontrole');continue;}
+     if(['life-health-pdf','life-health-answers'].includes(answer?.type)){if(CrmHealthForms.accept(id,answer,receivedAt))toast('Zdravotní dotazník přijat ke kontrole');continue;}
      const parsed=await parse(answer);
      inboxDetails.set(id,{name:parsed.name,formId:parsed.formId,at:Number(receivedAt)||0});
     }catch{/* Jeden nečitelný soubor neblokuje ostatní odpovědi. */}
