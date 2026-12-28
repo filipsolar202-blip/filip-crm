@@ -60,34 +60,7 @@ on «event GURLGURL» incomingURL
     set availableAddresses to availableAddresses & (email addresses of mailAccount)
    end repeat
    if fromAddress is not in availableAddresses then error "V Apple Mailu není nastaven účet nebo alias " & fromAddress & ". Nejprve jej přidejte v nastavení Mailu."
-   set originalMessage to missing value
-   if modelName is not missing value then
-    set selectedMail to selection
-    if (count of selectedMail) is 1 then
-     set candidate to item 1 of selectedMail
-     set expectedSubject to (messageData's objectForKey:"originalSubject") as text
-     set candidateTitle to subject of candidate
-     set candidateAddress to extract address from (sender of candidate)
-     set addressedTo to address of every to recipient of candidate
-     if expectedSubject is not "" and (candidateTitle is expectedSubject or candidateTitle is ("Re: " & expectedSubject)) and (candidateAddress is toAddress or (candidateAddress is fromAddress and toAddress is in addressedTo)) then set originalMessage to candidate
-    end if
-    if originalMessage is missing value then
-     display dialog "Označená zpráva neodpovídá původnímu dotazníku a adrese klienta. Chcete založit samostatný koncept?" buttons {"Zrušit", "Samostatný koncept"} default button "Zrušit" cancel button "Zrušit"
-    end if
-   end if
-   if originalMessage is missing value then
-    set draftMessage to make new outgoing message with properties {subject:titleText, content:bodyText & linefeed, sender:fromAddress, visible:true}
-   else
-    set draftMessage to reply originalMessage without opening window
-    tell draftMessage
-     delete every to recipient
-     delete every cc recipient
-     delete every bcc recipient
-     set subject to titleText
-     set sender to fromAddress
-     set content to bodyText & linefeed
-    end tell
-   end if
+   set draftMessage to make new outgoing message with properties {subject:titleText, content:bodyText & linefeed, sender:fromAddress, visible:true}
    tell draftMessage
     if toAddress is not "" then make new to recipient at end of to recipients with properties {address:toAddress}
     repeat with blindAddress in blindAddresses

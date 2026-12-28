@@ -41,6 +41,8 @@ const {chromium,launchOptions}=require('./runtime.cjs');
     await p.evaluate(()=>{CrmTerminations.save();closeModal('terminationModal');});
    }
    await p.evaluate(()=>{window.clientMailNativeUrl=d=>{window.qaDraft=d;return '#draft';};ModelReply.mail();});
+   const draft=await p.evaluate(()=>qaDraft);assert.doesNotMatch(draft.subject,/^Re:/i);assert.equal(draft.originalSubject,undefined);
+   if(choice==='replace'){assert.match(draft.body,/opět nižší pojistné/);assert.ok(draft.body.endsWith('Filip Solár'));}
    assert.equal(uploads,1);assert.equal(await p.evaluate(()=>qaDraft.modelRef),ref);
    assert.equal(await p.evaluate(()=>qaDraft.modelFile),'model.pdf');
    assert.equal(await p.evaluate(()=>!!qaDraft.pdfDocument),choice==='replace');

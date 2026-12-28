@@ -11,7 +11,7 @@ window.ModelReply=(()=>{
   }
   function button(o){
     if(!context(o.id)||(!isOpenOpportunity(o)&&!o.modelReply))return '';
-    return ` <button class="btn primary" onclick="ModelReply.open(decodeURIComponent('${caseEncodedId(o.id)}'))">${o.modelReply?.sent?'Odeslaná modelace':'Odpovědět s modelací'}</button>`;
+    return ` <button class="btn primary" onclick="ModelReply.open(decodeURIComponent('${caseEncodedId(o.id)}'))">${o.modelReply?.sent?'Odeslaná modelace':'Nový e-mail s modelací'}</button>`;
   }
   function cycleFor(s,r){
     if(same(r.contractId,s.id)){
@@ -57,21 +57,40 @@ window.ModelReply=(()=>{
     }catch(e){alert(e.message);}
     finally{input.value='';input.disabled=false;buttons.forEach(b=>b.disabled=false);label.innerHTML=storedLink(context(id)?.o.modelReply||{});}
   }
+  function subjectFor(choice){
+    return choice==='replace'?'Nižší pojistné na další období – modelace a výpověď k podpisu':'Kontrola pojištění na další období – nová modelace';
+  }
+  function bodyFor(choice,informal,legacy=false){
+    const greeting=informal?'Ahoj,':'Dobrý den,';
+    if(choice==='replace'&&!legacy){
+      const your=informal?'tvoji':'Vaši';
+      return greeting+'\n\npřed výročím jsem prošel '+your+' smlouvu a porovnal nabídky na další období. Mám pro '+(informal?'tebe':'Vás')+' dobrou zprávu: podařilo se mi najít opět nižší pojistné při zachování rozsahu pojištění.\n\nV příloze posílám novou modelaci s cenou a přehledem krytí. Připravil jsem také výpověď stávající smlouvy k podpisu, aby přechod na nové pojištění mohl proběhnout k výročí.\n\nPokud '+(informal?'ti':'Vám')+' nabídka vyhovuje, '+(informal?'postupuj':'postupujte')+' prosím podle pokynů níže. Rád '+(informal?'s tebou':'s Vámi')+' také projdu jednotlivé položky modelace.\n\nFilip Solár';
+    }
+    const text={replace:'Podle nové modelace lze při zachování porovnávaných pojistných podmínek snížit pojistné. V příloze posílám také výpověď původní smlouvy k podpisu.',keep:'Po porovnání doporučuji zachovat současné pojištění v dosavadní podobě.',defer:'Podle aktuální modelace nyní žádnou změnu pojištění nedoporučuji.'};
+    return greeting+'\n\nděkuji za vyplnění dotazníku. V příloze posílám novou modelaci. '+text[choice]+'\n\n'+(informal?'Pokud budeš mít otázky, ozvi se mi.':'Pokud budete mít otázky, rád je s Vámi projdu.')+'\n\nFilip Solár';
+  }
+  function mailBody(d,t,informal){
+    if(!t)return d.body;
+    const steps=CrmTerminations.clientSteps(t,informal),signature='\n\nFilip Solár';
+    return d.body.endsWith(signature)?d.body.slice(0,-signature.length)+'\n\n'+steps+signature:d.body+'\n\n'+steps;
+  }
   function open(id){
     active=id;const ctx=context();if(!ctx)return;
     const {o,c,r,s}=ctx,d=o.modelReply||{};
     if(d.contractId&&!same(d.contractId,s.id))return alert('Koncept patří k jiné smlouvě. Zkontrolujte přiřazení případu.');
     if(d.sent)return crmExtraModal('modelReply','Odeslaná modelace',`<p>${esc(d.sent)} · ${esc(d.to)} · ${esc(labels[d.choice])}</p><p>${esc(d.subject)}</p><pre style="white-space:pre-wrap">${esc(d.body)}</pre><p>Přílohy · ${storedLink(d)}${d.terminationId?' · výpověď k podpisu':''}</p>`);
+    const subject=!d.subject||d.subject==='Re: '+(r.subject||'Dotazník · '+s.product)?subjectFor(d.choice):d.subject;
+    const body=d.choice&&d.body===bodyFor(d.choice,r.tone==='informal',true)?bodyFor(d.choice,r.tone==='informal'):d.body;
     const options=Object.entries(labels).map(([v,l])=>`<option value="${v}" ${d.choice===v?'selected':''}>${l}</option>`).join('');
-    crmExtraModal('modelReply','Odpověď s modelací',`<p>${esc(clientName(c))} · ${esc([s.company,s.product,s.number].filter(Boolean).join(' · '))}</p>
+    crmExtraModal('modelReply','Nový e-mail s modelací',`<p>${esc(clientName(c))} · ${esc([s.company,s.product,s.number].filter(Boolean).join(' · '))}</p>
       <label class="field">Doporučení<select id="mrChoice" onchange="ModelReply.change()"><option value="">Vyberte podle modelace</option>${options}</select></label>
       <div id="mrTerms" class="form-grid"><label class="field">Nová pojišťovna<input id="mrCompany" value="${esc(d.company||o.company||'')}"></label><label class="field">Předběžné pojistné (Kč)<input type="number" step="0.01" min="0.01" id="mrPremium" value="${esc(d.premium||o.amount||'')}"></label><label class="field">Navrhovaný počátek<input type="date" id="mrStart" value="${esc(d.start||o.replacementEffectiveDate||cycleFor(s,r)||'')}"></label></div>
       <label class="field">Modelace v PDF<input type="file" id="mrFile" accept=".pdf,application/pdf" onchange="ModelReply.attach(this)"></label><div id="mrStored" role="status">${storedLink(d)}</div>
       <label class="field">Komu<input type="email" id="mrTo" value="${esc(d.to||r.email||clientEmails(c)[0]||'')}"></label>
-      <label class="field">Předmět<input id="mrSubject" value="${esc(d.subject||'Re: '+(r.subject||'Dotazník · '+s.product))}"></label>
-      <label class="field">Text pro klienta<textarea rows="7" id="mrBody">${esc(d.body||'')}</textarea></label>
-      <div class="actions"><button class="btn" onclick="ModelReply.save()">Uložit koncept</button><button id="mrReview" class="btn" onclick="ModelReply.review()">Připravit a zkontrolovat výpověď</button><button class="btn primary" onclick="ModelReply.mail()">Otevřít odpověď v Apple Mailu</button></div>
-      <p class="note">Pro odpověď ve stejném vlákně nejprve označte původní zprávu v Apple Mailu. Uloženou modelaci CRM přiloží k odpovědi.</p>
+      <label class="field">Předmět<input id="mrSubject" value="${esc(subject)}"></label>
+      <label class="field">Text pro klienta<textarea rows="7" id="mrBody">${esc(body||'')}</textarea></label>
+      <div class="actions"><button class="btn" onclick="ModelReply.save()">Uložit koncept</button><button id="mrReview" class="btn" onclick="ModelReply.review()">Připravit a zkontrolovat výpověď</button><button class="btn primary" onclick="ModelReply.mail()">Otevřít nový e-mail v Apple Mailu</button></div>
+      <p class="note">Apple Mail otevře nový koncept s uloženou modelací. Při přepojištění přiloží také zkontrolovanou výpověď k podpisu.</p>
       <label class="field">Datum skutečného odeslání<input type="date" id="mrDate" value="${today()}" max="${today()}"></label><button class="btn" onclick="ModelReply.confirmSent()">Potvrdit skutečné odeslání a zapsat výsledek</button>`);
     change(false);
   }
@@ -79,11 +98,8 @@ window.ModelReply=(()=>{
     const choice=val('mrChoice'),replace=choice==='replace';
     byId('mrTerms').style.display=replace?'':'none';byId('mrReview').style.display=replace?'':'none';
     if(reset&&choice){
-      const informal=context().r.tone==='informal';
-      const text={replace:'Podle nové modelace lze při zachování porovnávaných pojistných podmínek snížit pojistné. V příloze posílám také výpověď původní smlouvy k podpisu.',
-        keep:'Po porovnání doporučuji zachovat současné pojištění v dosavadní podobě.',
-        defer:'Podle aktuální modelace nyní žádnou změnu pojištění nedoporučuji.'};
-      setVal('mrBody',(informal?'Ahoj,':'Dobrý den,')+'\n\nděkuji za vyplnění dotazníku. V příloze posílám novou modelaci. '+text[choice]+'\n\n'+(informal?'Pokud budeš mít otázky, ozvi se mi.':'Pokud budete mít otázky, rád je s Vámi projdu.')+'\n\nFilip Solár');
+      if([subjectFor(''),subjectFor('replace')].includes(val('mrSubject')))setVal('mrSubject',subjectFor(choice));
+      setVal('mrBody',bodyFor(choice,context().r.tone==='informal'));
     }
   }
   function values(){
@@ -127,9 +143,9 @@ window.ModelReply=(()=>{
     try{
       const ctx=context(),d=values();if(!d.modelRef)throw Error('Vyberte PDF modelace pro uložení k případu.');
       const t=d.choice==='replace'?documentFor(ctx.s,d):null;
-      const body=d.body+(t?'\n\n'+CrmTerminations.clientSteps(t,ctx.r.tone==='informal'):'');
+      const body=mailBody(d,t,ctx.r.tone==='informal');
       transaction(()=>store(ctx,d));
-      const draft={to:d.to,from:clientSenderEmail(ctx.c),subject:d.subject,body,bcc:[],modelFile:d.model,modelRef:d.modelRef,originalSubject:ctx.r.subject||'',pdfDocument:t?{name:'Vypoved-'+String(t.number).replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf',html:CrmTerminations.documentHtml(t)}:null};
+      const draft={to:d.to,from:clientSenderEmail(ctx.c),subject:d.subject,body,bcc:[],modelFile:d.model,modelRef:d.modelRef,pdfDocument:t?{name:'Vypoved-'+String(t.number).replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf',html:CrmTerminations.documentHtml(t)}:null};
       window.location.href=clientMailNativeUrl(draft);
     }catch(e){alert(e.message);}
   }
@@ -146,7 +162,7 @@ window.ModelReply=(()=>{
           ensureTerminationReplacement(s,date,o.id);Object.assign(o,{amount:d.premium,company:d.company,replacementEffectiveDate:d.start,createContract:true});
           Object.assign(t,{actionDate:date,channel:'E-mail klientovi s modelací',followup:emailReminderDate(date),updatedAt:new Date().toISOString()});
           CrmTerminations.applyTransition(t,s,'client');o.nextContactDate=t.followup;
-          d.body+='\n\n'+CrmTerminations.clientSteps(t,r.tone==='informal');
+          d.body=mailBody(d,t,r.tone==='informal');
         }else{
           delete d.terminationId;
           if(!s.lastReviewAnniversary||s.lastReviewAnniversary<=cycle){
