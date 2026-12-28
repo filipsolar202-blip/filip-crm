@@ -7,6 +7,13 @@ const {chromium,launchOptions}=require('./runtime.cjs'),root=path.resolve(__dirn
  const seed={clients:[{id:1,name:'QA vlastní',managementPartnerId:'filip'},{id:2,name:'QA spolupráce',managementPartnerId:'mantra'}],settings:{bjCoef:150},deals:[{id:10,clientId:2,category:'Životní pojištění',product:'QA pojištění',bj:215,date:'2026-11-06',owner:'QA nesprávný tipař',ownerType:'tipar',ownerCommissionPct:20,managementPartnerId:'mantra',createContract:false},{id:11,clientId:1,category:'Životní pojištění',bj:215,date:'2026-11-06',createContract:false}]};
  await ctx.addInitScript(s=>{if(location.hostname==='crm.test'&&!localStorage.getItem('filip_crm_main_v1'))localStorage.setItem('filip_crm_main_v1',JSON.stringify(s));},seed);
  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());await page.goto('https://crm.test/FILIP-CRM.html');await page.waitForFunction(()=>typeof state==='object');
+ const referrer=await page.evaluate(()=>{
+   const d={...state.deals.find(d=>d.id===11),owner:'Tip',ownerType:'tipar',ownerCommissionPct:15,bj:13,category:'Penze',commissionPaid:false,actualCommission:1200};
+   const before=dealOwnerPayout(d);
+   d.commissionPaid=true;
+   return [before,dealCash(d,2026),dealPaidActualCommission(d),dealOwnerPayout(d),dealOwnerPayout({...d,actualCommission:''}),dealOwnerPayout({...d,actualCommission:-100}),dealOwnerPayout({...d,ownerCommissionPct:0})];
+ });
+ assert.deepEqual(referrer,[0,1950,1200,180,0,0,0]);
  const calc=await page.evaluate(()=>{const d=state.deals.find(d=>d.id===10),own=state.deals.find(d=>d.id===11);const cash=x=>dealCash({...d,...x},2026);return {bj:dealBJ(d),gross:d.bj,cash:dealCash(d,2026),owner:dealOwnerLabel(d),payout:dealOwnerPayout(d),claim:managementClaimForDeal(d,managementPartner('mantra')),ownBj:dealBJ(own),ownCash:dealCash(own,2026),nonlife:cash({category:'Neživotní pojištění'}),inv:cash({category:'Investice',bj:100}),fki:cash({category:'FKI',amount:1000000,entryCommissionPct:3}),zero:cash({bj:0}),negative:cash({bj:-215}),opp:opportunityCash({clientId:2,category:'Životní pojištění',bj:215},2026),override:dealBJ({...d,managementPartnerId:'filip'}),owners:ownerRows(2026).length};});
  assert.deepEqual(calc,{bj:144.05,gross:215,cash:21607.5,owner:'Mantra',payout:0,claim:21607.5,ownBj:215,ownCash:25800,nonlife:21607.5,inv:7500,fki:15000,zero:0,negative:-21607.5,opp:21607.5,override:215,owners:0});
  await page.evaluate(()=>{showView('deals');openDealModal(2,10);});assert.equal(await page.locator('#dBj').inputValue(),'215');assert.match(await page.locator('#mantraDealPreview').innerText(),/144,05/);

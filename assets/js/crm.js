@@ -2576,14 +2576,16 @@ function dealOwnerLabel(d) {
   return `${d.owner}${dealOwnerType(d) === 'referral' ? ' (doporučení)' : dealOwnerType(d) === 'tipar' ? ' (tipař)' : ''}`;
 }
 function dealOwnerPct(d) {
-  return dealOwnerType(d) === 'tipar' ? +d.ownerCommissionPct || referrerCommissionFor(d.owner) || 0 : 0;
+  if (dealOwnerType(d) !== 'tipar') return 0;
+  const pct = String(d.ownerCommissionPct ?? '').trim();
+  return pct === '' ? referrerCommissionFor(d.owner) || 0 : parseMoney(pct);
 }
-function dealOwnerPayout(d, y) {
-  return dealOwnerType(d) === 'tipar' ? dealCash(d, y || yearOf(d.date)) * dealOwnerPct(d) / 100 : 0;
+function dealOwnerPayout(d) {
+  if (dealOwnerType(d) !== 'tipar') return 0;
+  return Math.round(Math.max(0,dealPaidActualCommission(d)) * dealOwnerPct(d)) / 100;
 }
-function dealNetCommission(d, y) {
-  const actual = dealActualCommission(d);
-  return actual ? actual - dealOwnerPayout(d, y) : 0;
+function dealNetCommission(d) {
+  return dealPaidActualCommission(d) - dealOwnerPayout(d);
 }
 function isLateUnpaid(d) {
   if (dealPaid(d)) return false;
@@ -2731,7 +2733,7 @@ function applyExactCommissionMatches(imp) {
   const seen = new Set();
   (imp.rows || []).filter(r => !r.recurring && r.dealId && (+r.commission || 0)).forEach(r => {
     const d = state.deals.find(x => String(x.id) === String(r.dealId));
-    if (!d) return;
+    if (!d || dealOwnerType(d) === 'tipar') return;
     const key = commissionRowKey(r);
     d.commissionImportKeys = Array.isArray(d.commissionImportKeys) ? d.commissionImportKeys : [];
     if (d.commissionImportKeys.includes(key) || seen.has(key)) return;
@@ -5290,9 +5292,8 @@ function renderDeals() {
       s.cash += dealCash(x.d, y);
       if (area === 'investice' || area === 'fki') s.inv += dealVolume(x.d);
       s.mort += x.d.category === 'Hypotéky' ? dealVolume(x.d) : 0;
-      s.actual += dealActualCommission(x.d);
+      s.actual += dealPaidActualCommission(x.d);
       s.payout += dealOwnerPayout(x.d, y);
-      s.net += dealNetCommission(x.d, y);
       s.count++;
       return s;
     }, {
@@ -5308,7 +5309,7 @@ function renderDeals() {
   const newClients = newClientsInMonth(y, selectedMonth),
     table = byId('dealsTable');
   table.className = 'compact-table';
-  table.innerHTML = `<thead><tr><th>Klient / správa</th><th>Kategorie</th><th>Společnost</th><th>Produkt</th><th>Datum</th><th>Objem Kč</th><th>BJ</th><th>Oček. provize</th><th class="paid-col">Zapl.</th><th>Skutečná provize</th><th>Zdroj / spolupráce</th><th>Skrýt</th><th></th></tr></thead><tbody>${rows.map(x => `<tr class="${dealRowClass(x.d)}"><td><b>${esc(clientName(x.c))}</b><br>${managementBadge(x.d)}${x.d.hidden ? '<br><span class="badge">skryto</span>' : isLateUnpaid(x.d) ? '<br><span class="badge red">3+ měsíce bez provize</span>' : ''}</td><td>${esc(x.d.category || areaLabel(areaForDeal(x.d)))}</td><td>${esc(x.d.company || '')}</td><td><b>${esc(x.d.product || '')}</b>${mortgageDatesHtml(x.d)}</td><td>${esc(x.d.date || '')}</td><td class="money">${money(dealVolume(x.d))}</td><td class="num">${decimal(dealBJ(x.d))}${isMantraDeal(x.d)?`<br><small>z ${num(dealGrossBJ(x.d))} BJ · ${num(mantraDealShare(x.d)*100)} %</small>`:""}</td><td class="money">${money(dealCash(x.d, y))}</td><td class="paid-col"><input class="paid-check" type="checkbox" ${dealPaid(x.d) ? 'checked' : ''} onchange="toggleDealPaid(${x.d.id},this.checked)"></td><td class="money">${money(dealNetCommission(x.d, y))}</td><td><b>${esc(dealOwnerLabel(x.d) || '')}</b>${dealOwnerType(x.d) === 'tipar' ? `<br><span class="note">${num(dealOwnerPct(x.d))} % · ${money(dealOwnerPayout(x.d, y))} · ${x.d.ownerPaid ? 'vyplaceno' : 'nevyplaceno'}</span>` : ''}</td><td class="paid-col"><input class="paid-check" type="checkbox" ${x.d.hidden ? 'checked' : ''} onchange="toggleDealHidden(${x.d.id},this.checked)"></td><td><button class="icon-btn" title="Upravit obchod" onclick="selectedClientId=${x.c?.id || 'null'};openDealModal(${x.d.clientId},${x.d.id})">✎</button> <button class="btn slim red" onclick="deleteDeal(${x.d.id})">Smazat</button></td></tr>`).join('') || '<tr><td colspan="13" class="note">V tomto měsíci zatím nejsou žádné viditelné obchody.</td></tr>'}<tr><th colspan="5">Celkem za ${MONTHS[selectedMonth]}<br><span class="note">Noví klienti: ${num(newClients)} · skryto: ${num(totalHidden)}</span></th><th class="money">Investice ${money(totals.inv)}<br>Hypotéky ${money(totals.mort)}</th><th class="num">${num(totals.bj)}</th><th class="money">${money(totals.cash)}</th><th></th><th class="money">${money(totals.net)}</th><th colspan="3">Tipaři ${money(totals.payout)} · ${num(totals.count)} viditelných obchodů</th></tr></tbody>`;
+  table.innerHTML = `<thead><tr><th>Klient / správa</th><th>Kategorie</th><th>Společnost</th><th>Produkt</th><th>Datum</th><th>Objem Kč</th><th>BJ</th><th>Oček. provize</th><th class="paid-col">Zapl.</th><th>Skutečná provize</th><th>Zdroj / spolupráce</th><th>Skrýt</th><th></th></tr></thead><tbody>${rows.map(x => `<tr class="${dealRowClass(x.d)}"><td><b>${esc(clientName(x.c))}</b><br>${managementBadge(x.d)}${x.d.hidden ? '<br><span class="badge">skryto</span>' : isLateUnpaid(x.d) ? '<br><span class="badge red">3+ měsíce bez provize</span>' : ''}</td><td>${esc(x.d.category || areaLabel(areaForDeal(x.d)))}</td><td>${esc(x.d.company || '')}</td><td><b>${esc(x.d.product || '')}</b>${mortgageDatesHtml(x.d)}</td><td>${esc(x.d.date || '')}</td><td class="money">${money(dealVolume(x.d))}</td><td class="num">${decimal(dealBJ(x.d))}${isMantraDeal(x.d)?`<br><small>z ${num(dealGrossBJ(x.d))} BJ · ${num(mantraDealShare(x.d)*100)} %</small>`:""}</td><td class="money">${money(dealCash(x.d, y))}</td><td class="paid-col"><input class="paid-check" type="checkbox" ${dealPaid(x.d) ? 'checked' : ''} onchange="toggleDealPaid(${x.d.id},this.checked)"></td><td class="money">${money(dealPaidActualCommission(x.d))}</td><td><b>${esc(dealOwnerLabel(x.d) || '')}</b>${dealOwnerType(x.d) === 'tipar' ? `<br><span class="note">${num(dealOwnerPct(x.d))} % · ${money(dealOwnerPayout(x.d, y))} · ${x.d.ownerPaid ? 'vyplaceno' : 'nevyplaceno'}</span>` : ''}</td><td class="paid-col"><input class="paid-check" type="checkbox" ${x.d.hidden ? 'checked' : ''} onchange="toggleDealHidden(${x.d.id},this.checked)"></td><td><button class="icon-btn" title="Upravit obchod" onclick="selectedClientId=${x.c?.id || 'null'};openDealModal(${x.d.clientId},${x.d.id})">✎</button> <button class="btn slim red" onclick="deleteDeal(${x.d.id})">Smazat</button></td></tr>`).join('') || '<tr><td colspan="13" class="note">V tomto měsíci zatím nejsou žádné viditelné obchody.</td></tr>'}<tr><th colspan="5">Celkem za ${MONTHS[selectedMonth]}<br><span class="note">Noví klienti: ${num(newClients)} · skryto: ${num(totalHidden)}</span></th><th class="money">Investice ${money(totals.inv)}<br>Hypotéky ${money(totals.mort)}</th><th class="num">${num(totals.bj)}</th><th class="money">${money(totals.cash)}</th><th></th><th class="money">${money(totals.actual)}</th><th colspan="3">Tipaři ${money(totals.payout)} · ${num(totals.count)} viditelných obchodů</th></tr></tbody>`;
   renderOwners(y);
   renderReferrals(y);
 }
@@ -6527,11 +6528,12 @@ function ownerRows(y) {
     if (pct) map[k].pcts.push(pct);
     if (d.ownerPaid) {
       map[k].paid++;
-      map[k].paidAmount += payout;
+      if (d.ownerPaidAmount != null) map[k].paidAmount += +d.ownerPaidAmount || 0;
+      else map[k].unknownPaid = (map[k].unknownPaid || 0) + 1;
     } else {
       map[k].unpaid++;
       map[k].unpaidAmount += payout;
-      const bucket = dealPaid(d) ? 'ready' : 'pending';
+      const bucket = payout > 0 ? 'ready' : 'pending';
       map[k][bucket]++;
       map[k][bucket + 'Amount'] += payout;
     }
@@ -6568,7 +6570,7 @@ function avgPct(x) {
 }
 function renderOwners(y) {
   const rows = ownerRows(y),
-    html = `<thead><tr><th>Tipař</th><th>BJ celkem</th><th>Oček. provize z BJ</th><th>Domluveno</th><th>Tipaři celkem</th><th>Čistá provize</th><th>Obchodů</th><th>Vyplaceno</th><th>Nevyplaceno celkem</th><th>K výplatě nyní</th><th>Čeká na moji provizi</th></tr></thead><tbody>${rows.map(([name, x]) => `<tr><td><button class="btn slim" onclick="openOwnerLedger(decodeURIComponent('${esc(encodeURIComponent(name))}'))">${esc(name)} · Výplaty obchodů</button></td><td class="num">${num(x.bj)}</td><td class="money">${money(x.cash)}</td><td class="num">${avgPct(x).toFixed(0)} %</td><td class="money">${money(x.payout)}</td><td class="money">${money(x.net)}</td><td class="num">${num(x.count)}</td><td class="money">${num(x.paid)} · ${money(x.paidAmount)}</td><td class="money">${num(x.unpaid)} · ${money(x.unpaidAmount)}</td><td class="money"><b>${num(x.ready)} · ${money(x.readyAmount)}</b></td><td class="money">${num(x.pending)} · ${money(x.pendingAmount)}</td></tr>`).join('') || `<tr><td colspan="11" class="note">Zatím nemáš žádného tipaře s obchodem.</td></tr>`}</tbody>`;
+    html = `<thead><tr><th>Tipař</th><th>BJ celkem</th><th>Oček. provize z BJ</th><th>Domluveno</th><th>Tipaři celkem</th><th>Čistá provize</th><th>Obchodů</th><th>Vyplaceno</th><th>Nevyplaceno celkem</th><th>K výplatě nyní</th><th>Čeká na moji provizi</th></tr></thead><tbody>${rows.map(([name, x]) => `<tr><td><button class="btn slim" onclick="openOwnerLedger(decodeURIComponent('${esc(encodeURIComponent(name))}'))">${esc(name)} · Výplaty obchodů</button></td><td class="num">${num(x.bj)}</td><td class="money">${money(x.cash)}</td><td class="num">${avgPct(x).toFixed(0)} %</td><td class="money">${money(x.payout)}</td><td class="money">${money(x.net)}</td><td class="num">${num(x.count)}</td><td class="money">${num(x.paid)} · ${money(x.paidAmount)}${x.unknownPaid?`<br><small>Částka nedoložena u ${num(x.unknownPaid)} plateb</small>`:''}</td><td class="money">${num(x.unpaid)} · ${money(x.unpaidAmount)}</td><td class="money"><b>${num(x.ready)} · ${money(x.readyAmount)}</b></td><td class="money">${num(x.pending)} · ${money(x.pendingAmount)}</td></tr>`).join('') || `<tr><td colspan="11" class="note">Zatím nemáš žádného tipaře s obchodem.</td></tr>`}</tbody>`;
   ['ownerTable', 'dealsOwnerTable'].forEach(id => {
     const el = byId(id);
     if (el) el.innerHTML = html;
@@ -6831,7 +6833,7 @@ function renderReferrerHubCore() {
   const t = byId('referrerHubTable');
   if (t) t.innerHTML = `<thead><tr><th>Tipař</th><th>Přivedl klientů</th><th>Obchodů</th><th>BJ celkem</th><th>Oček. provize z BJ</th><th>Investice objem</th><th>Hypotéky objem</th><th>Domluveno</th><th>Tipaři celkem</th><th>Vyplaceno</th><th>Mimo obchod</th><th>Nevyplaceno celkem</th><th>K výplatě nyní</th><th>Čeká na moji provizi</th><th>Čistá provize</th><th>Akce</th></tr></thead><tbody>${owners.map(([name, x]) => {
     const clients = state.clients.filter(c => c.leadType === 'tipar' && norm(c.leadSource) === norm(name)).length;
-    return `<tr><td><button class="btn slim" onclick="openOwnerLedger(decodeURIComponent('${esc(encodeURIComponent(name))}'))">${esc(name)} · Výplaty obchodů</button></td><td class="num">${num(clients)}</td><td class="num">${num(x.count)}</td><td class="num">${num(x.bj)}</td><td class="money">${money(x.cash)}</td><td class="money">${money(x.inv)}</td><td class="money">${money(x.mort)}</td><td class="num">${avgPct(x).toFixed(0)} %</td><td class="money">${money(x.payout)}</td><td class="money">${num(x.paid)} · ${money(x.paidAmount)}</td><td class="money">${money(x.extraPaid || 0)}</td><td class="money">${num(x.unpaid)} · ${money(x.unpaidAmount)}</td><td class="money"><b>${num(x.ready)} · ${money(x.readyAmount)}</b></td><td class="money">${num(x.pending)} · ${money(x.pendingAmount)}</td><td class="money">${money(x.net)}</td><td><button class="btn slim" onclick="openReferrerPayoutModal(decodeURIComponent('${esc(encodeURIComponent(name))}'))">+ Mimo obchod</button></td></tr>`;
+    return `<tr><td><button class="btn slim" onclick="openOwnerLedger(decodeURIComponent('${esc(encodeURIComponent(name))}'))">${esc(name)} · Výplaty obchodů</button></td><td class="num">${num(clients)}</td><td class="num">${num(x.count)}</td><td class="num">${num(x.bj)}</td><td class="money">${money(x.cash)}</td><td class="money">${money(x.inv)}</td><td class="money">${money(x.mort)}</td><td class="num">${avgPct(x).toFixed(0)} %</td><td class="money">${money(x.payout)}</td><td class="money">${num(x.paid)} · ${money(x.paidAmount)}${x.unknownPaid?`<br><small>Částka nedoložena u ${num(x.unknownPaid)} plateb</small>`:''}</td><td class="money">${money(x.extraPaid || 0)}</td><td class="money">${num(x.unpaid)} · ${money(x.unpaidAmount)}</td><td class="money"><b>${num(x.ready)} · ${money(x.readyAmount)}</b></td><td class="money">${num(x.pending)} · ${money(x.pendingAmount)}</td><td class="money">${money(x.net)}</td><td><button class="btn slim" onclick="openReferrerPayoutModal(decodeURIComponent('${esc(encodeURIComponent(name))}'))">+ Mimo obchod</button></td></tr>`;
   }).join('') || '<tr><td colspan="16" class="note">Zatím tu není žádný tipař. Označ klienta jako „Je tipař“ v kartě klienta a tady se objeví i s domluvenou provizí.</td></tr>'}</tbody>`;
   const r = byId('recommendationHubTable');
   if (r) r.innerHTML = `<thead><tr><th>Typ</th><th>Doporučil / tipař</th><th>Koho</th><th>Co</th><th>Datum</th><th>Obchodů</th><th>BJ</th><th>Oček. provize</th><th>Investice</th><th>Hypotéky</th><th>Klient</th></tr></thead><tbody>${recRows.map(x => {
@@ -7564,7 +7566,7 @@ function openDealModal(clientId = null, id = null) {
       commissionPaid: false
     };
   const s = linkedContractForDeal(d) || {},
-    ownerPct = d.ownerType === 'tipar' ? +d.ownerCommissionPct || referrerCommissionFor(d.owner) : 0;
+    ownerPct = dealOwnerPct(d);
   setVal('dClient', d.clientId || '');
   fillManagementSelect('dManagementPartner', d.managementPartnerId || clientManagementId(d.clientId));
   setVal('dCategory', d.category || 'Životní pojištění');
@@ -7582,7 +7584,7 @@ function openDealModal(clientId = null, id = null) {
   loadCaseTerms('d',d,hasManualPoints(d) || (id!=null && dealPaid(d) && d.bjManual==null));
   setVal('dOwner', d.owner || '');
   setVal('dOwnerType', d.ownerType || '');
-  setVal('dOwnerCommissionPct', ownerPct || '');
+  setVal('dOwnerCommissionPct', ownerPct ?? '');
   setVal('dOwnerPaid', d.ownerPaid ? 'yes' : 'no');
   setVal('dActualCommission', dealActualCommissionIsSet(d) ? d.actualCommission : '');
   setVal('dCommissionPaid', d.commissionPaid ? 'yes' : 'no');
@@ -8444,6 +8446,9 @@ function fkiSync_before_saveDeal() {
   const priorContract=existingDeal?linkedContractForDeal(existingDeal):null;
   if(existingDeal?.pendingContract&&!replacementSource)return alert('U naplánované náhrady vyberte původní smlouvu.');
   if(replacementSource&&priorContract&&priorContract.id!==replacementSource.id&&priorContract.fromDealId!==existingDeal.id)return alert('Tento obchod má jinou vazbu na smlouvu. Nejprve zkontrolujte jeho údaje.');
+  const newOwnerPayment=val('dOwnerPaid')==='yes' && !existingDeal?.ownerPaid && val('dOwnerType')==='tipar';
+  if(newOwnerPayment && (val('dCommissionPaid')!=='yes'||parseMoney(val('dActualCommission'))<=0))
+    return alert('Před výplatou tipaři zadejte skutečnou provizi a potvrďte její přijetí.');
   let confirmedContractDup = [];
   if (val('dCreateContract') !== 'no') {
     confirmedContractDup = confirmedContractDuplicates(val('dContractNumber').trim(), ignoreContractId);
@@ -8482,11 +8487,13 @@ function fkiSync_before_saveDeal() {
     drawdownDate: opportunityCategoryToDeal(val('dCategory'))==='Hypotéky'?val('dDrawdownDate'):'',
     owner,
     ownerType,
-    ownerCommissionPct: ownerType === 'tipar' ? parseMoney(val('dOwnerCommissionPct')) || referrerCommissionFor(owner) : 0,
+    ownerCommissionPct: ownerType === 'tipar' ? (val('dOwnerCommissionPct').trim()==='' ? referrerCommissionFor(owner) : parseMoney(val('dOwnerCommissionPct'))) : 0,
     ownerPaid: val('dOwnerPaid') === 'yes',
     actualCommission: val('dActualCommission').trim() === '' ? '' : parseMoney(val('dActualCommission')),
     commissionPaid: val('dCommissionPaid') === 'yes'
   });
+  if(newOwnerPayment) d.ownerPaidAmount=dealOwnerPayout(d);
+  if(!d.ownerPaid) delete d.ownerPaidAmount;
   saveDrawdownReminder(d,(pendingOpportunityToDealId || d.fromOpportunityId)?'case:'+(pendingOpportunityToDealId || d.fromOpportunityId):'deal:'+d.id);
   if (sourceOpportunity?.lifeProposal) d.lifeProposal=structuredClone(sourceOpportunity.lifeProposal);
   if (['Investice','FKI'].includes(d.category)) d.isin = d.fundIsin || '';
@@ -16853,23 +16860,27 @@ function crmExtraModal(id, title, html) {
 function openOwnerLedger(name, filter='all') {
   const all=state.deals.filter(d=>dealOwnerType(d)==='tipar' && norm(d.owner)===norm(name));
   const rows=all.filter(d=>filter==='all'||(filter==='paid'?d.ownerPaid:!d.ownerPaid)).sort((a,b)=>Number(!!a.ownerPaid)-Number(!!b.ownerPaid)||String(b.date).localeCompare(String(a.date)));
-  const ready=all.filter(d=>!d.ownerPaid&&dealPaid(d)),pending=all.filter(d=>!d.ownerPaid&&!dealPaid(d));
+  const ready=all.filter(d=>!d.ownerPaid&&dealOwnerPayout(d)>0),pending=all.filter(d=>!d.ownerPaid&&!dealOwnerPayout(d));
   const payoutSum=rows=>rows.reduce((sum,d)=>sum+dealOwnerPayout(d,yearOf(d.date)),0);
   const enc=esc(encodeURIComponent(name));
-  crmExtraModal('ownerLedgerModal','Výplaty obchodů · '+name,`<p class="note">Všechny roky, včetně skrytých obchodů. Výplata poradci se načítá z potvrzení a skutečné provize v obchodech. Výplata tipaři je evidována samostatně. Chybějící záznam není potvrzením, že platba neproběhla; před další platbou ověř historii plateb.</p><div class="actions">${[['all','Všechny'],['unpaid','Bez záznamu výplaty'],['paid','Vyplacené']].map(([key,label])=>`<button class="btn ${filter===key?'primary':''}" onclick="openOwnerLedger(decodeURIComponent('${enc}'),'${key}')">${label}</button>`).join('')}</div><p>Vyplaceno: <b>${num(all.filter(d=>d.ownerPaid).length)}</b> obchodů · Bez záznamu výplaty: <b>${num(all.filter(d=>!d.ownerPaid).length)}</b></p><p><b>K výplatě nyní: ${money(payoutSum(ready))}</b> · ${num(ready.length)} obchodů &nbsp; | &nbsp; Čeká na moji provizi: <b>${money(payoutSum(pending))}</b> · ${num(pending.length)} obchodů</p><div class="table-wrap"><table><thead><tr><th>Klient / obchod</th><th>Datum obchodu</th><th>Odměna</th><th>Stav výplaty poradci</th><th>Stav výplaty tipaři</th><th>Datum výplaty</th><th>Doklad / poznámka</th><th>Akce</th></tr></thead><tbody>${rows.map(d=>`<tr><td><b>${esc(clientName(findClient(d.clientId)))}</b><br>${esc(d.product||d.category||'')} · ${esc(d.company||'')}${d.hidden?' · skrytý obchod':''}${d.ownerPaymentHistory?.length?`<details><summary>Historie označení (${d.ownerPaymentHistory.length})</summary>${d.ownerPaymentHistory.map(h=>`<p>${esc(h.changedAt)} · ${h.paid?'vyplaceno':'oprava stavu'} · ${esc(h.date||'')} · ${esc(h.note||'')}</p>`).join('')}</details>`:''}</td><td>${esc(d.date||'')}</td><td>${money(dealOwnerPayout(d,yearOf(d.date)))}</td><td class="advisor-payment">${dealPaid(d)?`<span class="badge green">Výplata potvrzena</span><br>${dealActualCommissionIsSet(d)?`<b>${esc(dealActualCommission(d).toLocaleString('cs-CZ',{minimumFractionDigits:0,maximumFractionDigits:2}))} Kč</b>`:'<span class="note">Skutečná částka není doplněna</span>'}`:'<span class="badge orange">Výplata nepotvrzena</span>'}</td><td><span class="badge ${d.ownerPaid?'green':'orange'}">${d.ownerPaid?'Vyplaceno':'Bez záznamu výplaty'}</span></td><td>${esc(d.ownerPaidDate||'—')}</td><td>${esc(d.ownerPaidNote||'—')}</td><td>${!d.ownerPaid?`<button class="btn" onclick="openOwnerPaymentEditor(${d.id})">Zaznamenat výplatu</button>`:''}<button class="btn" title="Upravit výplatu tipaři" aria-label="Upravit výplatu tipaři" onclick="openOwnerPaymentEditor(${d.id})">✎</button></td></tr>`).join('')||'<tr><td colspan="8">Žádné obchody v tomto výběru.</td></tr>'}</tbody></table></div><h3>Samostatné platby mimo obchod</h3><p class="note">Tyto platby nejsou automaticky přiřazené ke konkrétním obchodům.</p>${(state.referrerPayouts||[]).filter(x=>norm(x.name)===norm(name)).map(x=>`<p>${esc(x.date)} · ${money(x.amount)} · ${esc(x.note||'')}</p>`).join('')||'<p class="note">Bez samostatných plateb.</p>'}`);
+  crmExtraModal('ownerLedgerModal','Výplaty obchodů · '+name,`<p class="note">Všechny roky, včetně skrytých obchodů. Výplata poradci se načítá z potvrzení a skutečné provize v obchodech. Výplata tipaři je evidována samostatně. Chybějící záznam není potvrzením, že platba neproběhla; před další platbou ověř historii plateb.</p><div class="actions">${[['all','Všechny'],['unpaid','Bez záznamu výplaty'],['paid','Vyplacené']].map(([key,label])=>`<button class="btn ${filter===key?'primary':''}" onclick="openOwnerLedger(decodeURIComponent('${enc}'),'${key}')">${label}</button>`).join('')}</div><p>Vyplaceno: <b>${num(all.filter(d=>d.ownerPaid).length)}</b> obchodů · Bez záznamu výplaty: <b>${num(all.filter(d=>!d.ownerPaid).length)}</b></p><p><b>K výplatě nyní: ${money(payoutSum(ready))}</b> · ${num(ready.length)} obchodů &nbsp; | &nbsp; Čeká na moji provizi: <b>${money(payoutSum(pending))}</b> · ${num(pending.length)} obchodů</p><div class="table-wrap"><table><thead><tr><th>Klient / obchod</th><th>Datum obchodu</th><th>Vypočtená odměna</th><th>Stav výplaty poradci</th><th>Stav výplaty tipaři</th><th>Datum výplaty</th><th>Doklad / poznámka</th><th>Akce</th></tr></thead><tbody>${rows.map(d=>`<tr><td><b>${esc(clientName(findClient(d.clientId)))}</b><br>${esc(d.product||d.category||'')} · ${esc(d.company||'')}${d.hidden?' · skrytý obchod':''}${d.ownerPaymentHistory?.length?`<details><summary>Historie označení (${d.ownerPaymentHistory.length})</summary>${d.ownerPaymentHistory.map(h=>`<p>${esc(h.changedAt)} · ${h.paid?'vyplaceno':'oprava stavu'} · ${esc(h.date||'')} · ${esc(h.note||'')}</p>`).join('')}</details>`:''}</td><td>${esc(d.date||'')}</td><td>${money(dealOwnerPayout(d,yearOf(d.date)))}</td><td class="advisor-payment">${dealPaid(d)?`<span class="badge green">Výplata potvrzena</span><br>${dealActualCommissionIsSet(d)?`<b>${esc(dealActualCommission(d).toLocaleString('cs-CZ',{minimumFractionDigits:0,maximumFractionDigits:2}))} Kč</b>`:'<span class="note">Skutečná částka není doplněna</span>'}`:'<span class="badge orange">Výplata nepotvrzena</span>'}</td><td><span class="badge ${d.ownerPaid?'green':'orange'}">${d.ownerPaid?'Vyplaceno':'Bez záznamu výplaty'}</span>${d.ownerPaid?'<br>'+(d.ownerPaidAmount==null?'Ověřit částku podle převodu':money(d.ownerPaidAmount)):''}</td><td>${esc(d.ownerPaidDate||'—')}</td><td>${esc(d.ownerPaidNote||'—')}</td><td>${!d.ownerPaid?`<button class="btn" onclick="openOwnerPaymentEditor(${d.id})">Zaznamenat výplatu</button>`:''}<button class="btn" title="Upravit výplatu tipaři" aria-label="Upravit výplatu tipaři" onclick="openOwnerPaymentEditor(${d.id})">✎</button></td></tr>`).join('')||'<tr><td colspan="8">Žádné obchody v tomto výběru.</td></tr>'}</tbody></table></div><h3>Samostatné platby mimo obchod</h3><p class="note">Tyto platby nejsou automaticky přiřazené ke konkrétním obchodům.</p>${(state.referrerPayouts||[]).filter(x=>norm(x.name)===norm(name)).map(x=>`<p>${esc(x.date)} · ${money(x.amount)} · ${esc(x.note||'')}</p>`).join('')||'<p class="note">Bez samostatných plateb.</p>'}`);
 }
 function openOwnerPaymentEditor(id) {
   const d=state.deals.find(x=>String(x.id)===String(id));if(!d)return;
-  crmExtraModal('ownerPaymentEditor','Výplata tipaři',`<p><b>${esc(clientName(findClient(d.clientId)))}</b> · ${esc(d.product||d.category||'')}</p><p class="note">Záznam výplaty tipaři. Nemění vaši provizi ani neodesílá peníze.</p><div class="form-grid"><div class="field"><label for="ownerDate${d.id}">Skutečné datum výplaty tipaři</label><input type="date" id="ownerDate${d.id}" value="${esc(d.ownerPaidDate||'')}"></div><div class="field"><label for="ownerNote${d.id}">Doklad / poznámka</label><input id="ownerNote${d.id}" value="${esc(d.ownerPaidNote||'')}" placeholder="Např. převod, číslo dokladu"></div></div><div class="actions"><button class="btn primary" onclick="recordOwnerPayment(${d.id},true)">${d.ownerPaid?'Uložit datum a poznámku':'Potvrdit výplatu tipaři'}</button>${d.ownerPaid?`<button class="btn" onclick="recordOwnerPayment(${d.id},false)">Zrušit označení vyplaceno</button>`:''}</div>`);
+  crmExtraModal('ownerPaymentEditor','Výplata tipaři',`<p><b>${esc(clientName(findClient(d.clientId)))}</b> · ${esc(d.product||d.category||'')}</p><p class="note">Záznam výplaty tipaři. Nemění vaši provizi ani neodesílá peníze.</p><div class="form-grid"><div class="field"><label for="ownerAmount${d.id}">Skutečně vyplaceno tipaři (Kč)</label><input id="ownerAmount${d.id}" type="number" min="0" step="0.01" value="${esc(d.ownerPaid?(d.ownerPaidAmount??''):dealOwnerPayout(d))}"></div><div class="field"><label for="ownerDate${d.id}">Skutečné datum výplaty tipaři</label><input type="date" id="ownerDate${d.id}" value="${esc(d.ownerPaidDate||'')}"></div><div class="field"><label for="ownerNote${d.id}">Doklad / poznámka</label><input id="ownerNote${d.id}" value="${esc(d.ownerPaidNote||'')}" placeholder="Např. převod, číslo dokladu"></div></div><div class="actions"><button class="btn primary" onclick="recordOwnerPayment(${d.id},true)">${d.ownerPaid?'Uložit datum a poznámku':'Potvrdit výplatu tipaři'}</button>${d.ownerPaid?`<button class="btn" onclick="recordOwnerPayment(${d.id},false)">Zrušit označení vyplaceno</button>`:''}</div>`);
 }
 function recordOwnerPayment(id, paid) {
   const d=state.deals.find(x=>String(x.id)===String(id));if(!d)return;
   const date=val('ownerDate'+id),note=val('ownerNote'+id).trim();
+  const previousAmount=d.ownerPaidAmount ?? null;
+  const amountText=val('ownerAmount'+id).trim(),amount=Number(amountText.replace(',','.'));
+  if(paid&&!d.ownerPaid&&dealOwnerPayout(d)<=0)return alert('Nejdříve potvrďte přijatou provizi a zkontrolujte procento tipaře.');
+  if(paid&&(!amountText||!Number.isFinite(amount)||amount<0))return alert('Doplňte skutečně vyplacenou částku.');
   if(paid&&!date)return alert('Vyplň skutečné datum výplaty.');
   if(!paid&&!confirm('Opravit označení na stav bez záznamu výplaty? Původní záznam zůstane v historii změn.'))return;
   d.ownerPaymentHistory=d.ownerPaymentHistory||[];
-  d.ownerPaymentHistory.push({changedAt:new Date().toISOString(),previousPaid:!!d.ownerPaid,previousDate:d.ownerPaidDate||'',previousNote:d.ownerPaidNote||'',paid,date,note});
-  d.ownerPaid=paid;d.ownerPaidDate=paid?date:'';d.ownerPaidNote=note;
+  d.ownerPaymentHistory.push({changedAt:new Date().toISOString(),previousPaid:!!d.ownerPaid,previousAmount,amount:paid?amount:null,previousDate:d.ownerPaidDate||'',previousNote:d.ownerPaidNote||'',paid,date,note});
+  d.ownerPaidAmount=paid?amount:null;d.ownerPaid=paid;d.ownerPaidDate=paid?date:'';d.ownerPaidNote=note;
   persist();closeModal('ownerPaymentEditor');renderAll();openOwnerLedger(d.owner);
 }
 function clientFamilyHtml(c) {
