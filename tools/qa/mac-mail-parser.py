@@ -2,7 +2,7 @@
 import base64,json,pathlib,subprocess,tempfile
 source=(pathlib.Path(__file__).resolve().parents[2]/'tools/mac-mail/compose.applescript').read_text()
 source=source.replace('on «event GURLGURL» incomingURL','on decodeDraft(incomingURL)').replace('end «event GURLGURL»','end decodeDraft')
-a=source.index('  tell application "Mail"');b=source.index(' on error errorText',a)
+a=source.index('  if pdfFile is not missing value then set pdfFile');b=source.index(' on error errorText',a)
 source=source[:a]+'  if class of blindAddresses is not list then error "BCC must be a native AppleScript list"\n  return fromAddress & "|" & toAddress & "|" & titleText\n'+source[b:]
 a=source.index('  display dialog errorText');b=source.index('\n end try',a);source=source[:a]+'  error errorText'+source[b:]
 source=source[:source.index('\non run')]+ '\non makePDF(d)\n return \"/private/tmp/test.pdf\"\nend makePDF\n'+ '\non run args\n return my decodeDraft(item 1 of args)\nend run\n'

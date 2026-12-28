@@ -41,24 +41,27 @@ on «event GURLGURL» incomingURL
   if pdfDocument is not missing value then
    if (pdfDocument's isKindOfClass:(current application's NSDictionary)) as boolean then set pdfFile to my makePDF(pdfDocument)
   end if
+  if pdfFile is not missing value then set pdfFile to my attachmentAlias(pdfFile)
+  set modelName to messageData's objectForKey:"modelFile"
+  set modelFile to missing value
+  if modelName is not missing value then
+   set modelName to modelName as text
+   set modelRef to messageData's objectForKey:"modelRef"
+   if modelRef is missing value then
+    set modelFile to choose file with prompt ("Vyberte modelaci " & modelName) of type {"com.adobe.pdf"}
+    if name of (info for modelFile) is not modelName then error "Název souboru se liší od modelace vybrané v CRM."
+   else
+    set modelFile to my attachmentAlias(my storedModel(modelRef as text, modelName))
+   end if
+  end if
   tell application "Mail"
    set availableAddresses to {}
    repeat with mailAccount in accounts
     set availableAddresses to availableAddresses & (email addresses of mailAccount)
    end repeat
    if fromAddress is not in availableAddresses then error "V Apple Mailu není nastaven účet nebo alias " & fromAddress & ". Nejprve jej přidejte v nastavení Mailu."
-   set modelName to messageData's objectForKey:"modelFile"
-   set modelFile to missing value
    set originalMessage to missing value
    if modelName is not missing value then
-    set modelName to modelName as text
-    set modelRef to messageData's objectForKey:"modelRef"
-    if modelRef is missing value then
-     set modelFile to choose file with prompt ("Vyberte modelaci " & modelName) of type {"com.adobe.pdf"}
-     if name of (info for modelFile) is not modelName then error "Název souboru se liší od modelace vybrané v CRM."
-    else
-     set modelFile to POSIX file (my storedModel(modelRef as text, modelName))
-    end if
     set selectedMail to selection
     if (count of selectedMail) is 1 then
      set candidate to item 1 of selectedMail
@@ -95,7 +98,7 @@ on «event GURLGURL» incomingURL
    end tell
    if pdfFile is not missing value then
     tell content of draftMessage
-     make new attachment with properties {file name:(POSIX file pdfFile)} at after the last paragraph
+     make new attachment with properties {file name:pdfFile} at after the last paragraph
     end tell
    end if
    activate
@@ -164,3 +167,9 @@ on storedModel(modelRef, modelName)
  set fileTool to POSIX path of (path to resource "model_attachment.py")
  return do shell script "/usr/bin/python3 " & quoted form of fileTool & " " & quoted form of modelRef & " " & quoted form of modelName
 end storedModel
+
+
+-- Resolve the file here so Mail receives a concrete alias in the Apple event.
+on attachmentAlias(filePath)
+ return (POSIX file filePath) as alias
+end attachmentAlias
