@@ -47,12 +47,46 @@ on «event GURLGURL» incomingURL
     set availableAddresses to availableAddresses & (email addresses of mailAccount)
    end repeat
    if fromAddress is not in availableAddresses then error "V Apple Mailu není nastaven účet nebo alias " & fromAddress & ". Nejprve jej přidejte v nastavení Mailu."
-   set draftMessage to make new outgoing message with properties {subject:titleText, content:bodyText & linefeed, sender:fromAddress, visible:true}
+   set modelName to messageData's objectForKey:"modelFile"
+   set modelFile to missing value
+   set originalMessage to missing value
+   if modelName is not missing value then
+    set modelName to modelName as text
+    set modelFile to choose file with prompt ("Vyberte modelaci " & modelName) of type {"com.adobe.pdf"}
+    if name of (info for modelFile) is not modelName then error "Název souboru se liší od modelace vybrané v CRM."
+    set selectedMail to selection
+    if (count of selectedMail) is 1 then
+     set candidate to item 1 of selectedMail
+     set expectedSubject to (messageData's objectForKey:"originalSubject") as text
+     set candidateTitle to subject of candidate
+     set candidateAddress to extract address from (sender of candidate)
+     set addressedTo to address of every to recipient of candidate
+     if expectedSubject is not "" and (candidateTitle is expectedSubject or candidateTitle is ("Re: " & expectedSubject)) and (candidateAddress is toAddress or (candidateAddress is fromAddress and toAddress is in addressedTo)) then set originalMessage to candidate
+    end if
+    if originalMessage is missing value then
+     display dialog "Označená zpráva neodpovídá původnímu dotazníku a adrese klienta. Chcete založit samostatný koncept?" buttons {"Zrušit", "Samostatný koncept"} default button "Zrušit" cancel button "Zrušit"
+    end if
+   end if
+   if originalMessage is missing value then
+    set draftMessage to make new outgoing message with properties {subject:titleText, content:bodyText & linefeed, sender:fromAddress, visible:true}
+   else
+    set draftMessage to reply originalMessage without opening window
+    tell draftMessage
+     delete every to recipient
+     delete every cc recipient
+     delete every bcc recipient
+     set subject to titleText
+     set sender to fromAddress
+     set content to bodyText & linefeed
+    end tell
+   end if
    tell draftMessage
     if toAddress is not "" then make new to recipient at end of to recipients with properties {address:toAddress}
     repeat with blindAddress in blindAddresses
      make new bcc recipient at end of bcc recipients with properties {address:(blindAddress as text)}
     end repeat
+    if modelFile is not missing value then tell content to make new attachment with properties {file name:modelFile} at after the last paragraph
+    set visible to true
    end tell
    if pdfFile is not missing value then
     tell content of draftMessage

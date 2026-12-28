@@ -37,11 +37,12 @@ window.CrmTerminations = (() => {
     return text;
   }
   function button(c,s){return eligible(s)?` <button type="button" class="btn slim" onclick="event.preventDefault();CrmTerminations.open(${Number(s.id)})">Výpověď${s.terminations?.length?' · '+s.terminations.length:''}</button>`:'';}
+  function newDraft(s,c){const d={id:crypto.randomUUID(),contractId:s.id,clientId:c.id,area:s.type==='auto'?'car':'property',provider:R.match(s.company).id,insurer:s.company||'',holder:c.name||'',birth:c.birthDate||c.birthId||'',address:c.address||'',email:c.email||'',number:s.number||'',object:s.product||'',reason:'anniversary',endDate:'',eventDate:'',signDate:today(),place:'',account:'',details:'',instructions:'',status:'draft',history:[],attachments:[],reviewed:false,followup:addDays(today(),5)};d.insurerAddress=provider(d).postalAddress||'';d.insurer=provider(d).legalName||d.insurer;return d;}
   function open(id,caseId){const s=getContract(id);if(!eligible(s))return alert('Výpovědi jsou nyní připravené pro auta a majetek.');
     const c=state.clients.find(c=>String(c.id)===String(s.clientId));if(!c)return;
     const saved=(s.terminations||[]).find(x=>x.id===caseId)||(!caseId?s.terminations?.at(-1):null);
     const key=id+':'+(saved?.id||'new'),fresh=!drafts.has(key);active=key;
-    if(!drafts.has(key))drafts.set(key,{...(saved?clone(saved):{id:crypto.randomUUID(),contractId:s.id,clientId:c.id,area:s.type==='auto'?'car':'property',provider:R.match(s.company).id,insurer:s.company||'',holder:c.name||'',birth:c.birthDate||c.birthId||'',address:c.address||'',email:c.email||'',number:s.number||'',object:s.product||'',reason:'anniversary',endDate:'',eventDate:'',signDate:today(),place:'',account:'',details:'',instructions:'',status:'draft',history:[],attachments:[],reviewed:false,followup:addDays(today(),5)}),baseUpdatedAt:saved?.updatedAt||''});
+    if(fresh)drafts.set(key,{...(saved?clone(saved):newDraft(s,c)),baseUpdatedAt:saved?.updatedAt||''});
     const d=drafts.get(key);if(d.insurerAddress===undefined)d.insurerAddress=provider(d).postalAddress||'';if(fresh&&!saved&&provider(d).legalName)d.insurer=provider(d).legalName;
     if(d.status==='draft'&&d.provider==='kb'&&/junkov[ýy]ch/i.test(d.insurerAddress||'')){d.insurerAddress=provider(d).postalAddress;d.reviewed=false;d.addressCorrection='Adresa sídla KB byla nahrazena adresou pro zasílání výpovědí: Palackého 53, 586 01 Jihlava.';}
     if(legacyNearestReason(d)){d.reason='nearest';d.details='';d.reviewed=false;}
@@ -86,7 +87,9 @@ window.CrmTerminations = (() => {
   function guard(fn){try{return fn();}catch(e){alert(e.message);return false;}}
   function save(){return guard(()=>{commit();render();toast('Výpověď uložena ke smlouvě.');return true;});}
   function transition(status){return guard(()=>{const d=drafts.get(active);validate(d);const order=['draft','client','submitted','received','confirmed'];if(order.indexOf(status)<=order.indexOf(d.status))throw Error('Tento krok je již evidován. Historie zůstává zachovaná.');if(['received','confirmed'].includes(status)&&order.indexOf(d.status)<2)throw Error('Nejprve zaznamenejte skutečné podání pojišťovně.');if(!d.actionDate||d.actionDate>today())throw Error('Vyplňte skutečné datum kroku, nejvýše dnešní.');if(d.history.some(x=>x.date>d.actionDate))throw Error('Datum kroku nemůže předcházet předchozímu kroku.');if(['client','submitted'].includes(status)&&(!d.channel?.trim()||!d.followup))throw Error('Doplňte způsob podání a datum kontroly.');if(status==='confirmed'&&(!d.confirmedEnd||!d.evidence?.trim()))throw Error('Doplňte potvrzené datum zániku a doklad/poznámku.');
-      commit((r,s)=>{r.status=status;r.history.push({status,date:r.actionDate,channel:r.channel||'',evidence:r.evidence||'',at:new Date().toISOString(),document:bodyText(r),holder:r.holder,number:r.number,insurer:r.insurer,confirmedEnd:r.confirmedEnd||''});
+      commit((r,s)=>applyTransition(r,s,status));renderAll();render();return true;
+    });}
+  function applyTransition(r,s,status){r.status=status;r.history.push({status,date:r.actionDate,channel:r.channel||'',evidence:r.evidence||'',at:new Date().toISOString(),document:bodyText(r),holder:r.holder,number:r.number,insurer:r.insurer,confirmedEnd:r.confirmedEnd||''});
         if(status==='client'){if(s.status!=='vypoved_pojistovna'){s.status='vypoved_klient';s.statuses=[];}addActivity(s.clientId,'Email','Předány podklady k výpovědi smlouvy '+s.number,true);state.activities.at(-1).date=r.actionDate;state.activities.at(-1).completedAt=r.actionDate;}
         if(['client','submitted'].includes(status)){let a=state.activities.find(a=>a.id===r.followupId);if(!a){a={id:activities_aUid(),clientId:s.clientId,type:'Kontrola',recordKind:'activity',terminationId:r.id,completed:false};state.activities.push(a);r.followupId=a.id;}a.date=r.followup;a.text=(status==='client'?'Ověřit vrácení / podání výpovědi klientem ':'Ověřit doručení a ukončení smlouvy ')+s.number+' · '+s.company;a.completed=false;}
         if(status==='submitted'){
@@ -96,8 +99,8 @@ window.CrmTerminations = (() => {
           r.opportunityId=o.id;o.nextContactDate=r.followup;
         }
         if(status==='confirmed'){const a=state.activities.find(a=>a.id===r.followupId);if(a){a.completed=true;a.completedAt=r.actionDate;a.outcome='realized';}}
-      });renderAll();render();return true;
-    });}
+
+  }
   function legacyNearestReason(d){return d.reason==='other'&&/^k nejbližšímu(?: možnému)?(?: datu)?[.!]?$/i.test(String(d.details||'').trim());}
   function legacyPriceReason(d){return d.reason==='other'&&/^nesouhlas\s+s\s+navýšením(?:\s+pojistného)?[.!]?$/i.test(String(d.details||'').trim());}
   function sentence(text){const clean=String(text||'').trim();return clean&&!/[.!?]$/.test(clean)?clean+'.':clean;}
@@ -133,5 +136,5 @@ window.CrmTerminations = (() => {
   function removeAttachment(i){drafts.get(active).attachments.splice(i,1);drafts.get(active).reviewed=false;render();}
   function switchCase(id){if(!save())return;open(drafts.get(active).contractId,id);}
   function newCase(){if(!save())return;const id=drafts.get(active).contractId;drafts.delete(id+':new');open(id,'__new__');}
-  return {button,open,save,transition,print,email,upload,download,removeAttachment,switchCase,newCase,eligible,deadline,documentHtml,clientSteps,clientDestination};
+  return {newDraft,validate,applyTransition,button,open,save,transition,print,email,upload,download,removeAttachment,switchCase,newCase,eligible,deadline,documentHtml,clientSteps,clientDestination};
 })();

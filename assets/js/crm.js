@@ -3855,7 +3855,7 @@ function formReplacementPanel(o,c) {
   const r = receivedCaseForm(c,o);
   if (!r) return '';
   const choices = clientContracts(c.id).map(s => `<option value="${esc(s.id)}" ${String(o.replacesContractId)===String(s.id)?'selected':''}>${esc([s.product||s.type,s.company,s.number].filter(Boolean).join(' · '))}</option>`).join('');
-  return `<section class="case-detail-panel"><h3>Přijatý dotazník</h3><button class="btn" onclick="CrmForms.openRecord(decodeURIComponent('${caseEncodedId(r.id)}'))">Zobrazit odpovědi</button>${isOpenOpportunity(o)?`<label>Původní smlouva pro případnou náhradu<select id="caseFormContract"><option value="">Bez přiřazené smlouvy</option>${choices}</select></label><button class="btn" onclick="assignCaseFormContract()">Uložit přiřazení</button>`:''}</section>`;
+  return `<section class="case-detail-panel"><h3>Přijatý dotazník</h3><button class="btn" onclick="CrmForms.openRecord(decodeURIComponent('${caseEncodedId(r.id)}'))">Zobrazit odpovědi</button>${ModelReply.button(o)}${isOpenOpportunity(o)?`<label>Původní smlouva pro případnou náhradu<select id="caseFormContract"><option value="">Bez přiřazené smlouvy</option>${choices}</select></label><button class="btn" onclick="assignCaseFormContract()">Uložit přiřazení</button>`:''}</section>`;
 }
 function assignCaseFormContract() {
   const o = state.opportunities.find(x => String(x.id) === String(selectedCaseId));
