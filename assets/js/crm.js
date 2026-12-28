@@ -5,6 +5,9 @@ function renderAll() {
   renderVersion();
   relinkAllStrongIdentities();
   persist();
+  renderCrmViews();
+}
+function renderCrmViews() {
   fillYears();
   fillPeopleList();
   renderActiveView();
@@ -705,9 +708,10 @@ async function saveStateToDisk(reason = 'autosave', manual = false) {
     diskSavePending = true;
     return;
   }
+  const sentState = JSON.stringify(state);
+  if (!manual && sentState === diskBaseline) return;
   diskSaveInFlight = true;
   diskSavePending = false;
-  const sentState = JSON.stringify(state);
   try {
     const response = await fetch(DISK_STORAGE_URL + '/state', {
       method: 'POST',
@@ -787,27 +791,38 @@ function startPeerUpdates(){
   if(!window.BroadcastChannel || MobileDrive.mobile)return;
   const channel=new BroadcastChannel('filip-crm-disk-updates');
   window.crmPeerChannel=channel;
-  let pending=false;
-  const editing=()=>document.querySelector('.modal.show,[role="dialog"][open]') || document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
+  let pending=false, checking=false;
+  const editing=()=>document.querySelector('.modal.show,.modal.active,.modal.open,dialog[open],[role="dialog"][open]') || document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
   async function refresh(){
-    if(!pending || editing() || !diskLoadDone || diskSaveInFlight || !diskBaseline)return;
+    if(!pending || checking || editing() || !diskLoadDone || diskSaveInFlight || !diskBaseline)return;
     const before=JSON.stringify(state);
     if(before!==diskBaseline)return;
     const rev=diskRevision;
+    checking=true;
+    pending=false;
     try{
       const response=await fetch(DISK_STORAGE_URL+'/state',{cache:'no-store'});
-      if(!response.ok)return;
+      if(!response.ok)throw Error('disk '+response.status);
       const payload=await response.json();
-      if(!payload.ok || !payload.state || !payload.revision || editing() || diskSaveInFlight || rev!==diskRevision || JSON.stringify(state)!==before)return;
+      if(!payload.ok || !payload.state || !payload.revision || editing() || diskSaveInFlight || rev!==diskRevision || JSON.stringify(state)!==before){pending=true;return;}
       if(payload.revision!==rev){
         const known=new Set(state.activities.map(a=>a.syncId||a.id));
-        state=normalizeState(payload.state);
+        const remote=normalizeState(payload.state);
+        // Disk saves also update the helper's timestamp and attachment counters.
+        const dataChanged=JSON.stringify({...remote,_diskStorage:undefined})!==JSON.stringify({...state,_diskStorage:undefined});
+        state=remote;
+        diskRevision=payload.revision;
+        diskBaseline=JSON.stringify(state);
+        localStorageWriteState();
+        CrmCalendar.peerLoaded();
+        if(!dataChanged)return;
+        invalidatePortfolioReadContext();
+        clientDirectoryStatsCache=null;
+        renderCrmViews();
         const count=state.activities.filter(a=>!a.completed&&!known.has(a.syncId||a.id)).length;
-        diskRevision=payload.revision;diskBaseline=JSON.stringify(state);CrmCalendar.peerLoaded();renderAll();
-        toast(count?'Nové úkoly z dalšího okna: '+count:'Změny z dalšího okna byly načteny.');
+        if(count)toast('Nové úkoly z dalšího okna: '+count);
       }
-      pending=false;
-    }catch{ /* The next focus or timer retries when the local disk is available. */ }
+    }catch{pending=true;}finally{checking=false;}
   }
   channel.onmessage=event=>{if(event.data?.revision && event.data.revision!==diskRevision){pending=true;refresh();}};
   window.addEventListener('focus',refresh);setInterval(refresh,5000);
@@ -5188,13 +5203,15 @@ function renderContracts() {
     }
     grouped[id].rows.push(x);
   });
+  const expanded = new Set(Array.from(document.querySelectorAll('#contractsList details[data-contract-group][open]'), el => el.dataset.contractGroup));
   const html = groupOrder.map(id => grouped[id]).map(g => {
+    const groupKey = sec + ':' + g.rows[0].s.clientId;
     const min = Math.min(...g.rows.map(x => x.d)),
       top = g.rows.slice().sort(compareContractRows)[0],
       cls = contractVisualClass(top.s, top.d),
       tags = [...new Set(g.rows.map(x => sourceForType(x.s.type)))],
       single = g.rows.length === 1 ? g.rows[0].s : null;
-    return '<details class="contract-client-card ' + cls + '"><summary class="contract-client-head"><div class="days-bubble">' + (min >= 99999 ? '--' : num(Math.max(min, 0))) + '<small>DNÍ</small></div><div class="contract-client-name"><b>' + esc(clientName(g.c)) + '</b><span class="note">' + esc(g.c?.phone || 'bez telefonu') + ' · Kontakt: ' + esc(contactLabel(g.c || {})) + ' · ' + num(g.rows.length) + ' smluv</span><div class="chips">' + tags.map(x => '<span class="chip">' + esc(x) + '</span>').join('') + (g.rows.some(x => isWorseMortgageRate(x.s)) ? '<span class="badge red">Horší sazba</span>' : '') + (g.rows.some(x => isContractWork(x.s)) ? '<span class="badge blue">V řešení</span>' : '') + '</div></div><div class="actions"><button class="btn slim" onclick="event.preventDefault();selectedClientId=' + (g.c?.id || 'null') + ';showView(\'clients\')">Klient</button>' + contractEmailButton(g.c, single) + '<button class="btn slim primary" onclick="event.preventDefault();openContractModal(' + (g.c?.id || 'null') + ')">+ Smlouva</button></div></summary><div class="contract-card-body">' + g.rows.map(x => '<div class="contract-line ' + contractLineClass(x.s) + '"><div><div class="contract-line-title">' + esc(x.s.type) + ' · ' + esc(x.s.product || 'bez produktu') + '</div><div class="contract-line-sub">' + esc(x.s.company || 'bez společnosti') + ' · č. ' + esc(x.s.number || '—') + (x.s.amount ? ' · ' + esc(x.s.amount) : '') + (x.s.rate ? ' · sazba ' + esc(x.s.rate) : '') + '</div><div class="chips">' + daysBadge(x.d) + getStatuses(x.s).map(statusBadge).join('') + '<span class="chip">' + esc(contractLogicLabel(x.s)) + '</span>' + (isWorseMortgageRate(x.s) ? '<span class="badge red">sazba nad trhem</span>' : '') + '</div></div><div class="contract-line-actions"><button class="btn slim" onclick="selectedClientId=' + x.s.clientId + ';showView(\'clients\');clientSection=\'contracts\';renderClients()">Klient</button>' + contractEmailButton(g.c, x.s) + '<button class="btn slim" onclick="openContractModal(' + x.s.clientId + ',' + x.s.id + ')">Správa</button><button class="btn slim red" onclick="deleteContract(' + x.s.id + ')">Smazat</button></div></div>').join('') + '</div></details>';
+    return '<details data-contract-group="' + esc(groupKey) + '"' + (expanded.has(groupKey) ? ' open' : '') + ' class="contract-client-card ' + cls + '"><summary class="contract-client-head"><div class="days-bubble">' + (min >= 99999 ? '--' : num(Math.max(min, 0))) + '<small>DNÍ</small></div><div class="contract-client-name"><b>' + esc(clientName(g.c)) + '</b><span class="note">' + esc(g.c?.phone || 'bez telefonu') + ' · Kontakt: ' + esc(contactLabel(g.c || {})) + ' · ' + num(g.rows.length) + ' smluv</span><div class="chips">' + tags.map(x => '<span class="chip">' + esc(x) + '</span>').join('') + (g.rows.some(x => isWorseMortgageRate(x.s)) ? '<span class="badge red">Horší sazba</span>' : '') + (g.rows.some(x => isContractWork(x.s)) ? '<span class="badge blue">V řešení</span>' : '') + '</div></div><div class="actions"><button class="btn slim" onclick="event.preventDefault();selectedClientId=' + (g.c?.id || 'null') + ';showView(\'clients\')">Klient</button>' + contractEmailButton(g.c, single) + '<button class="btn slim primary" onclick="event.preventDefault();openContractModal(' + (g.c?.id || 'null') + ')">+ Smlouva</button></div></summary><div class="contract-card-body">' + g.rows.map(x => '<div class="contract-line ' + contractLineClass(x.s) + '"><div><div class="contract-line-title">' + esc(x.s.type) + ' · ' + esc(x.s.product || 'bez produktu') + '</div><div class="contract-line-sub">' + esc(x.s.company || 'bez společnosti') + ' · č. ' + esc(x.s.number || '—') + (x.s.amount ? ' · ' + esc(x.s.amount) : '') + (x.s.rate ? ' · sazba ' + esc(x.s.rate) : '') + '</div><div class="chips">' + daysBadge(x.d) + getStatuses(x.s).map(statusBadge).join('') + '<span class="chip">' + esc(contractLogicLabel(x.s)) + '</span>' + (isWorseMortgageRate(x.s) ? '<span class="badge red">sazba nad trhem</span>' : '') + '</div></div><div class="contract-line-actions"><button class="btn slim" onclick="selectedClientId=' + x.s.clientId + ';showView(\'clients\');clientSection=\'contracts\';renderClients()">Klient</button>' + contractEmailButton(g.c, x.s) + '<button class="btn slim" onclick="openContractModal(' + x.s.clientId + ',' + x.s.id + ')">Správa</button><button class="btn slim red" onclick="deleteContract(' + x.s.id + ')">Smazat</button></div></div>').join('') + '</div></details>';
   }).join('') || '<div class="note">V sekci ' + esc(contractSectionTitle(sec)) + ' zatím nic není.</div>';
   const wrap = byId('contractsTable')?.closest('.table-wrap');
   if (wrap) wrap.outerHTML = '<div class="contracts-list" id="contractsList">' + html + '</div>';else {
