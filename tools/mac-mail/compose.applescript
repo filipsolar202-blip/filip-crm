@@ -52,8 +52,13 @@ on «event GURLGURL» incomingURL
    set originalMessage to missing value
    if modelName is not missing value then
     set modelName to modelName as text
-    set modelFile to choose file with prompt ("Vyberte modelaci " & modelName) of type {"com.adobe.pdf"}
-    if name of (info for modelFile) is not modelName then error "Název souboru se liší od modelace vybrané v CRM."
+    set modelRef to messageData's objectForKey:"modelRef"
+    if modelRef is missing value then
+     set modelFile to choose file with prompt ("Vyberte modelaci " & modelName) of type {"com.adobe.pdf"}
+     if name of (info for modelFile) is not modelName then error "Název souboru se liší od modelace vybrané v CRM."
+    else
+     set modelFile to POSIX file (my storedModel(modelRef as text, modelName))
+    end if
     set selectedMail to selection
     if (count of selectedMail) is 1 then
      set candidate to item 1 of selectedMail
@@ -154,3 +159,8 @@ on composeQuestionnaire(toAddress, titleText, bodyText, formLink)
  if not (composer's canPerformWithItems:{rich}) as boolean then error "Pošta nemůže otevřít koncept. V CRM můžete použít Běžnou poštu."
  composer's performWithItems:{rich}
 end composeQuestionnaire
+
+on storedModel(modelRef, modelName)
+ set fileTool to POSIX path of (path to resource "model_attachment.py")
+ return do shell script "/usr/bin/python3 " & quoted form of fileTool & " " & quoted form of modelRef & " " & quoted form of modelName
+end storedModel

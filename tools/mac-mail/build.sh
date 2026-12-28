@@ -12,6 +12,7 @@ with open(p,'rb') as f:d=plistlib.load(f)
 d.update(CFBundleIdentifier='cz.filipsolar.crm-mail',CFBundleName='FILIP CRM Mail',CFBundleURLTypes=[{'CFBundleURLName':'FILIP CRM draft','CFBundleURLSchemes':['filipcrm-mail']}],NSAppleEventsUsageDescription='CRM vytvoří koncept v Apple Mailu se správnou adresou odesílatele. Nikdy jej samo neodesílá.')
 with open(p,'wb') as f:plistlib.dump(d,f)
 PY
+cp "$repo_dir/tools/mac-mail/model_attachment.py" "$app_path/Contents/Resources/model_attachment.py"
 codesign --force --deep --sign - "$app_path"
 mkdir -p "$repo_dir/assets/downloads"
 ditto -c -k --sequesterRsrc --keepParent "$app_path" "$repo_dir/assets/downloads/FILIP-CRM-Mail.zip"

@@ -5,8 +5,16 @@ const {chromium,launchOptions}=require('./runtime.cjs');
  try{
   for(const choice of ['replace','keep','defer']){
    const context=await browser.newContext(),root=path.resolve(__dirname,'../..');
+   let uploads=0;
+   const content=Buffer.from('%PDF-1.4'),ref='clientDocuments/1/'+require('node:crypto').createHash('sha256').update(content).digest('hex')+'_model.pdf';
    await context.route('**/*',route=>{
     const url=new URL(route.request().url()),file=path.join(root,url.pathname);
+    if(url.pathname==='/file'&&url.searchParams.get('ref')===ref)return route.fulfill({body:content,contentType:'application/pdf'});
+    if(url.pathname==='/client-file'){
+     const upload=route.request().postDataJSON();uploads++;assert.equal(upload.clientId,1);
+     assert.deepEqual(Buffer.from(upload.dataUrl.split(',')[1],'base64'),content);
+     return route.fulfill({json:{ok:true,file:{fileRef:ref,name:'model.pdf',size:content.length,type:'application/pdf',storage:'disk'}}});
+    }
     return url.hostname==='crm.test'&&fs.existsSync(file)&&fs.statSync(file).isFile()?route.fulfill({body:fs.readFileSync(file),contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'}):route.abort();
    });
    const data=structuredClone(require('./fixture.cjs')),c=data.clients[0];
@@ -23,12 +31,17 @@ const {chromium,launchOptions}=require('./runtime.cjs');
     assert.equal(await p.inputValue('#mrStart'),'2027-02-01');
    }
    await p.locator('#mrFile').setInputFiles({name:'model.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+   await p.getByRole('button',{name:'Stáhnout PDF · model.pdf'}).waitFor();
+   await p.evaluate(()=>{ModelReply.save();closeModal('modelReply');ModelReply.open(444);});
+   assert.equal(await p.locator('#mrFile').inputValue(),'');
+   assert.equal(await p.evaluate(()=>state.clients[0].documents.find(x=>x.opportunityId===444).file.fileRef),ref);
    if(choice==='replace'){
     await p.evaluate(()=>ModelReply.review());
     await p.locator('[data-term="place"]').fill('Praze');await p.locator('[data-term="reviewed"]').check();
     await p.evaluate(()=>{CrmTerminations.save();closeModal('terminationModal');});
    }
    await p.evaluate(()=>{window.clientMailNativeUrl=d=>{window.qaDraft=d;return '#draft';};ModelReply.mail();});
+   assert.equal(uploads,1);assert.equal(await p.evaluate(()=>qaDraft.modelRef),ref);
    assert.equal(await p.evaluate(()=>qaDraft.modelFile),'model.pdf');
    assert.equal(await p.evaluate(()=>!!qaDraft.pdfDocument),choice==='replace');
    await p.evaluate(()=>ModelReply.confirmSent());
@@ -37,6 +50,9 @@ const {chromium,launchOptions}=require('./runtime.cjs');
    if(choice==='replace'){
     assert.equal(result.o.status,'Kompletace');assert.equal(result.o.amount,5000);assert.equal(result.o.company,'UNIQA');assert.equal(result.tasks.length,1);assert.equal(result.s.terminations[0].status,'client');
    }else{assert.equal(result.s.anniv,'2028-02-01');assert.equal(result.s.status,'vyrizeno');assert.equal(result.tasks.length,0);}
+   await p.evaluate(()=>ModelReply.open(444));
+   const download=p.waitForEvent('download');await p.getByRole('button',{name:'Stáhnout PDF · model.pdf'}).click();
+   assert.deepEqual(fs.readFileSync(await (await download).path()),content);
    await context.close();
   }
   console.log('PASS model reply, both attachments, completion, follow-up and both keep outcomes.');
