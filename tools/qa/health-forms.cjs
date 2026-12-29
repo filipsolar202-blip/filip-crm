@@ -235,6 +235,15 @@ const root = path.resolve(__dirname,'../..');
       assert.equal(await crm.evaluate(()=>findClient(1).clientForms.at(-1).responses[0].intake.additionalPeople[0].person.name),'Test Partner');
       const family=await crm.evaluate(()=>CrmHealthForms.familyView(state.clients.find(c=>c.name==='Test Partner')));
       assert.ok(family.includes('Test Partner')&&!family.includes('Test kladné odpovědi'));
+      assert.ok(family.includes('Onemocnění</b>') && family.includes('Úrazy</b>') && !family.includes('<li>'));
+      const previousView=await crm.evaluate(()=>{
+        const partner=state.clients.find(c=>c.name==='Test Partner');
+        const record=findClient(1).clientForms.at(-1), person=record.responses[0].intake.additionalPeople[0];
+        const copy=structuredClone(person);copy.edition=HealthQuestions.shared.previous.version;
+        record.responses[0].intake.additionalPeople[0]=copy;
+        try{return CrmHealthForms.familyView(partner);}finally{record.responses[0].intake.additionalPeople[0]=person;}
+      });
+      assert.ok(previousView.includes('Onemocnění</b>') && !previousView.includes('<li>'));
       const model=await crm.evaluate(()=>CrmHealthForms.model(findClient(1)));
       assert.equal((model.match(/<li>/g)||[]).length,3);
       assert.ok(model.includes('kontrolní RTG 04/2025'));

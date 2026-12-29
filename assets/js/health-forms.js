@@ -153,6 +153,28 @@ window.CrmHealthForms = (() => {
       action('Označit jako zkontrolované',()=>change({healthReview:'done'}));
     }
   }
+  const answerAreas=new Map([['smoke','Kouření'],['k4','Úrazy'],['k5','Úrazy']]);
+  for(const [id,title,,ids] of HealthSections.groups){
+    const area=({conditions:'Onemocnění',injuries:'Úrazy'})[id] || title;
+    for(const key of ids.split(' '))answerAreas.set(key,area);
+  }
+  // These questions ask about the musculoskeletal system, including non-traumatic conditions.
+  answerAreas.set('k1g','Onemocnění');
+  answerAreas.set('nnMinor_adult1a','Onemocnění');
+  answerAreas.set('child1a','Pohybový aparát včetně úrazů');
+  function answerSummary(rows,answers){
+    const areas=new Map();
+    for(const question of rows){
+      const area=answerAreas.get(question.id) || answerAreas.get('nnMinor_'+question.id) || 'Další otázky';
+      if(!areas.has(area))areas.set(area,[]);
+      if(answers[question.id]?.value==='yes')areas.get(area).push(question);
+    }
+    const ordered=[...areas].sort((a,b)=>Number(!!b[1].length)-Number(!!a[1].length));
+    return '<div class="health-answer-summary">'+ordered.map(([area,positive])=>{
+      const items=positive.map(q=>`<li><strong>${esc(q.label)}</strong><p>${esc(answers[q.id].detail)}</p></li>`).join('');
+      return `<section class="${items?'has-findings':'all-negative'}"><b>${esc(area)}</b> <span class="answer-state">${items?'ANO':'NE'}</span>${items?'<ul>'+items+'</ul>':''}</section>`;
+    }).join('')+'</div>';
+  }
   function answerView(a,risksOnly) {
     if(a.additionalPeople?.length){const {additionalPeople,...first}=a;return [first,...additionalPeople].map(person=>answerView(person,risksOnly)).join('');}
     const rows=HealthIntake.questions(a.insurer,a.scope,a.person,a.answers,a.edition)
@@ -160,7 +182,9 @@ window.CrmHealthForms = (() => {
     if(risksOnly && !rows.length) return '';
     const p=a.person;
     const profile=risksOnly?'':`<p>Věk ${esc(p.age)} · ${p.sex==='female'?'Žena':'Muž'} · ${esc(p.height)} cm · ${esc(p.weight)} kg</p><p>Lékař · ${esc([p.doctor,p.doctorContact].filter(Boolean).join(' · '))}</p>${p.work?'<p>Povolání · '+esc(p.work)+'</p>':''}${p.sport?'<p>Sport · '+esc(p.sport)+'</p>':''}`;
-    return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}<ul>${rows.map(q=>{const v=a.answers[q.id];return `<li><strong>${esc(q.label)}</strong> · ${v.value==='yes'?'Ano':v.sectionNegative?'Ne (odpověď za oblast)':'Ne'}${v.detail?'<p style="white-space:pre-wrap">'+esc(v.detail)+'</p>':''}</li>`;}).join('')}</ul>`;
+    const list=risksOnly?'<ul>'+rows.map(q=>`<li><strong>${esc(q.label)}</strong><p style="white-space:pre-wrap">${esc(a.answers[q.id].detail)}</p></li>`).join('')+'</ul>':answerSummary(rows,a.answers);
+    return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}${list}`;
+
   }
   function familyAnswers(c){
     const hits=[];
