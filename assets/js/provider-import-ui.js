@@ -72,8 +72,13 @@
   async function providerImportOpenFile(file,provider,area='fki'){
     if(!file)return;if(typeof XLSX==='undefined')return alert('Čtečka Excelu není načtená. Obnov CRM.');
     try{
-      const workbook=XLSX.read(await file.arrayBuffer(),{type:'array',raw:true,cellDates:false}),rows=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{defval:'',raw:true});
-      Object.assign(ui,{provider,area,fileName:file.name,rawRows:rows,date1904:!!workbook.Workbook?.WBProps?.date1904,page:0,draft:null,history:false});
+      const bytes=await file.arrayBuffer();
+      const workbook=XLSX.read(bytes,{type:'array',raw:true,cellDates:false}),rows=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{defval:'',raw:true});
+      const original=provider==='avant'?{name:file.name,size:bytes.byteLength,dataUrl:await new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(new Blob([bytes],{type:'application/octet-stream'}));
+      })}:null;
+      Object.assign(ui,{provider,area,original,fileName:file.name,rawRows:rows,date1904:!!workbook.Workbook?.WBProps?.date1904,page:0,draft:null,history:false});
       const reportDate=provider==='avant'?new Date().toLocaleDateString('sv-SE'):'';
       ui.parsed=provider==='avant'?providerImportParseAvant(rows,{fileName:file.name,reportDate,date1904:ui.date1904}):providerImportParseCodya(rows,{fileName:file.name,reportDate,area});
       ui.draft=providerImportBuildPlan(state,ui.parsed);renderPreview();
@@ -86,7 +91,7 @@
   }
   function successful(result){if(result===false||result?.ok===false){if(result?.error)alert(result.error);return false;}return true;}
   function providerImportConfirm(){
-    if(!ui.draft)return;try{const result=providerImportCommit(ui.draft);if(!successful(result))return;ui.draft=null;renderAll();providerImportOpenReviews();saveToast(result?.duplicate?'Tento report už je zpracovaný. Zobrazuji uložené kontroly.':'Report zpracován. Nesrovnalosti čekají na ověření.');}catch(e){alert(e.message||e);}
+    if(!ui.draft)return;try{const result=providerImportCommit(ui.draft,ui.original);if(!successful(result))return;ui.draft=null;renderAll();providerImportOpenReviews();saveToast(result?.duplicate?'Tento report už je zpracovaný. Zobrazuji uložené kontroly.':'Report zpracován. Nesrovnalosti čekají na ověření.');}catch(e){alert(e.message||e);}
   }
   function providerImportOpenReviews(clientId='',isin=''){
     Object.assign(ui,{draft:null,clientId,isin,page:0,history:false});renderReviews();openModal('providerImportModal');
@@ -95,7 +100,8 @@
     const body=modal('Kontrola rozdílů proti reportům');
     const rows=(state.providerImports||[]).slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).flatMap(batch=>(batch.entries||[]).filter(e=>(ui.history||e.status==='pending')&&(!ui.clientId||same(e.clientId,ui.clientId))&&(!ui.isin||same(e.isin,ui.isin))).map(entry=>({batch,entry})));
     const pager=pages(rows.length);
-    body.innerHTML=`<div class="toolbar"><p class="note">Potvrzení správnosti CRM zachová uložené hodnoty. Přijetí reportu mění jen uvedený záznam. Po ruční úpravě můžeš porovnání uzavřít potvrzením CRM.</p><label class="provider-history"><input type="checkbox" ${ui.history?'checked':''} onchange="providerImportHistory(this.checked)"> Ukázat také vyřešené</label></div>${ui.clientId?`<button class="btn slim" onclick="providerImportOpenReviews()">Všichni klienti</button>`:''}${pager}<div class="provider-entries">${rows.slice(ui.page*PAGE,(ui.page+1)*PAGE).map(x=>rowHtml(x.batch,x.entry,false)).join('')||'<p class="provider-import-clear">Žádné nevyřešené rozdíly pro tento výběr.</p>'}</div>${rows.length>PAGE?pager:''}`;
+    const originals=(state.providerImports||[]).flatMap(b=>(b.originalFiles||[]).map((f,i)=>`<button class="btn slim" data-id="${h(b.id)}" data-index="${i}" onclick="providerImportDownload(this.dataset.id,Number(this.dataset.index))">${h(f.name)}</button>`));
+    body.innerHTML=`${originals.length?'<details><summary>Původní výpisy Avant</summary>'+originals.join(' ')+'</details>':''}<div class="toolbar"><p class="note">Potvrzení správnosti CRM zachová uložené hodnoty. Přijetí reportu mění jen uvedený záznam. Po ruční úpravě můžeš porovnání uzavřít potvrzením CRM.</p><label class="provider-history"><input type="checkbox" ${ui.history?'checked':''} onchange="providerImportHistory(this.checked)"> Ukázat také vyřešené</label></div>${ui.clientId?`<button class="btn slim" onclick="providerImportOpenReviews()">Všichni klienti</button>`:''}${pager}<div class="provider-entries">${rows.slice(ui.page*PAGE,(ui.page+1)*PAGE).map(x=>rowHtml(x.batch,x.entry,false)).join('')||'<p class="provider-import-clear">Žádné nevyřešené rozdíly pro tento výběr.</p>'}</div>${rows.length>PAGE?pager:''}`;
   }
   function providerImportChoose(batchId,entryId,action,fields){
     try{const result=providerImportResolve(batchId,entryId,action,fields);if(!successful(result))return;indexSource=null;renderAll();renderReviews();saveToast(action==='keep'?'Údaj CRM zachován':action==='dismiss'?'Údaj odstraněn z kontroly; investice zůstává':'Údaje reportu přijaty');}catch(e){alert(e.message||e);}
@@ -103,5 +109,10 @@
   function providerImportGoClient(id){closeModal('providerImportModal');selectedClientId=Number(id);clientSection='portfolio';clientDirectoryMode=false;showView('clients');renderClients();}
   function providerImportPage(delta){ui.page+=delta;if(ui.draft)renderPreview();else renderReviews();}
   function providerImportHistory(value){ui.history=value;ui.page=0;if(ui.draft)renderPreview();else renderReviews();}
-  Object.assign(window,{providerImportDecideGroup,providerImportOpenFile,providerImportOpenReviews,providerImportRebuild,providerImportConfirm,providerImportChoose,providerImportGoClient,providerImportPage,providerImportHistory,providerImportPending,providerImportNeedsReview,providerImportBadge,providerImportNotice,providerImportFieldClass,providerImportRecordNeedsReview});
+  function providerImportDownload(id,index){
+    const file=state.providerImports?.find(b=>same(b.id,id))?.originalFiles?.[index];
+    if(!file || !/^data:application\/octet-stream;base64,/.test(file.dataUrl))return;
+    const link=document.createElement('a');link.download=file.name;link.href=file.dataUrl;link.click();
+  }
+  Object.assign(window,{providerImportDownload,providerImportDecideGroup,providerImportOpenFile,providerImportOpenReviews,providerImportRebuild,providerImportConfirm,providerImportChoose,providerImportGoClient,providerImportPage,providerImportHistory,providerImportPending,providerImportNeedsReview,providerImportBadge,providerImportNotice,providerImportFieldClass,providerImportRecordNeedsReview});
 })();
