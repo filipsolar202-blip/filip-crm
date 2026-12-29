@@ -152,7 +152,7 @@ window.CrmHealthForms = (() => {
     if(risksOnly && !rows.length) return '';
     const p=a.person;
     const profile=risksOnly?'':`<p>Věk ${esc(p.age)} · ${p.sex==='female'?'Žena':'Muž'} · ${esc(p.height)} cm · ${esc(p.weight)} kg</p><p>Lékař · ${esc(p.doctor)}</p>${p.work?'<p>Povolání · '+esc(p.work)+'</p>':''}${p.sport?'<p>Sport · '+esc(p.sport)+'</p>':''}`;
-    return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}<ul>${rows.map(q=>{const v=a.answers[q.id];return `<li><strong>${esc(q.label)}</strong> · ${v.value==='yes'?'Ano':'Ne'}${v.detail?'<p style="white-space:pre-wrap">'+esc(v.detail)+'</p>':''}</li>`;}).join('')}</ul>`;
+    return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}<ul>${rows.map(q=>{const v=a.answers[q.id];return `<li><strong>${esc(q.label)}</strong> · ${v.value==='yes'?'Ano':v.sectionNegative?'Ne (odpověď za oblast)':'Ne'}${v.detail?'<p style="white-space:pre-wrap">'+esc(v.detail)+'</p>':''}</li>`;}).join('')}</ul>`;
   }
   function familyAnswers(c){
     const hits=[];

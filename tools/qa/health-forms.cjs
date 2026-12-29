@@ -73,11 +73,14 @@ const root = path.resolve(__dirname,'../..');
       assert.equal(await familyPreview.locator('#interactive [name=name]').inputValue(),'Test Partner');
       assert.equal(await familyPreview.frameLocator('iframe').locator('[name=height]').inputValue(),'117');
       const child=familyPreview.frameLocator('iframe').locator('#interactive');
+      assert.equal(await child.locator('[name=child3][value=yes]').isVisible(),false);
+      await child.locator('[name=area_care][value=yes]').check();
       assert.ok(await child.locator('[name=child3][value=yes]').isVisible());
       assert.equal(await child.locator('[name=work]').isVisible(),false);
       assert.equal(await child.locator('[name=birthWeight][value=yes]').isVisible(),false);
       const newborn=await familyPreview.evaluate(()=>new Date().getFullYear()+'-01-01');
       await child.locator('[name=birth]').fill(newborn);
+      await child.locator('[name=area_history][value=yes]').check();
       assert.ok(await child.locator('[name=birthWeight][value=yes]').isVisible());
       await child.locator('[name=birthWeight][value=yes]').check();
       await child.locator('textarea:visible').fill('Test porodní hmotnosti');
@@ -123,18 +126,29 @@ const root = path.resolve(__dirname,'../..');
       if(insurer==='shared')assert.equal(await form.locator('[name=name]').inputValue(),'Testovací klient Alfa');
       for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) {const input=form.locator('[name="'+name+'"]');if(await input.isEditable())await input.fill(value);}
       await form.locator('[name="sex"]').selectOption('male');
+      if(insurer==='shared'){
+        assert.equal(await form.locator('input[name^=area_][value=no]:visible').count(),6);
+        await form.locator('[name=area_conditions][value=yes]').check();
+        await form.locator('[name=k1b][value=yes]').check();
+        await form.locator('textarea:visible').fill('Původní údaj');
+        await form.locator('[name=area_conditions][value=no]').check();
+        assert.equal(await form.locator('textarea:visible').count(),0);
+        await form.locator('[name=area_conditions][value=yes]').check();
+        assert.equal(await form.locator('[name=k1b]:checked').count(),0);
+        await form.locator('[name=area_insurance][value=yes]').check();
+      }
       await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':insurer==='shared'?'k1b':'smoke')+'"]').check();
       await form.locator('textarea:visible').fill('Test kladné odpovědi');
       if(insurer==='shared'){
         const pressure=form.locator('input[name=bp][value=yes]');
         await pressure.check();
         await pressure.locator('xpath=ancestor::fieldset[1]').locator('textarea').fill('Test rozbalené podotázky');
-        const administrative=form.locator('fieldset').filter({has:client.locator('input[name=allianzPreassessment]')});
+        const administrative=form.locator('[name=allianzPreassessment]').first().locator('xpath=ancestor::fieldset[1]');
         await administrative.locator('input[value=yes]').check();
         await administrative.locator('textarea').fill('Test administrativního údaje');
       }
-      for(const input of await form.locator('fieldset:visible input[value="no"]').all()){
-        if(!await input.locator('..').locator('..').locator('input:checked').count()) await input.check();
+      for(const input of await form.locator('fieldset input[value="no"]:visible').all()){
+        if(!await form.locator('input[name="'+await input.getAttribute('name')+'"]:checked').count()) await input.check();
       }
       for(const checkbox of await form.getByRole('checkbox').all()) await checkbox.check();
       if(insurer==='shared'){
@@ -143,7 +157,7 @@ const root = path.resolve(__dirname,'../..');
         for(const [k,v] of Object.entries({name:'Test Partner',birth:'1990-04-04',height:'172',weight:'67'}))assert.equal(await extra.locator('[name="'+k+'"]').inputValue(),v);
         await extra.locator('[name=doctor]').fill('Test lékař');
         await extra.locator('[name=sex]').selectOption('female');
-        for(const no of await extra.locator('fieldset:visible input[value=no]').all())await no.check();
+        for(const no of await extra.locator('fieldset input[value=no]:visible').all())await no.check();
         for(const check of await extra.getByRole('checkbox').all())await check.check();
       }
       await form.locator('button.primary').click();
@@ -162,6 +176,7 @@ const root = path.resolve(__dirname,'../..');
     assert.deepEqual(result,[1,true,1,false,false,0]);
     if(insurer==='shared'){
       assert.equal(answer.additionalPeople[0].person.name,'Test Partner');
+      assert.ok(Object.values(answer.additionalPeople[0].answers).every(a=>a.value==='no' && a.sectionNegative===true && a.detail===''));
       assert.equal(await crm.evaluate(()=>findClient(1).clientForms.at(-1).responses[0].intake.additionalPeople[0].person.name),'Test Partner');
       const family=await crm.evaluate(()=>CrmHealthForms.familyView(state.clients.find(c=>c.name==='Test Partner')));
       assert.ok(family.includes('Test Partner')&&!family.includes('Test kladné odpovědi'));

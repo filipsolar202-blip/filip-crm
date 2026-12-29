@@ -44,5 +44,5 @@ window.HealthInjuries = function(container, onChange) {
     box.append(remove);controls.push(fields);rows.append(box);collect();
   }
   container.append(rows,button('Přidat další úraz',add));add();
-  return {collect};
+  return {collect,reset(){controls.length=0;rows.replaceChildren();add();}};
 };

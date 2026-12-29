@@ -20,7 +20,7 @@
   get('instructions').textContent='Vyplňte údaje za jednu pojištěnou osobu. U kladné odpovědi se otevřou doplňující otázky. Odpovědi projde váš poradce.';
   form.hidden=false;
   if(key==='koop') get('instructions').textContent+=' U kladných zdravotních odpovědí pojišťovna požaduje také lékařskou zprávu. Její předání s vámi domluví poradce.';
-  if(key==='shared')get('instructions').textContent='Vyplňte údaje první osoby. Další osobu přidáte na konci dotazníku. Za každou osobu vyplňte vlastní odpovědi a potvrzení.';
+  if(key==='shared')get('instructions').textContent='U každé oblasti zvolte Ne, pokud se vás nic z uvedeného netýká. Po volbě Ano doplňte příslušné otázky. Další pojištěnou osobu můžete přidat na konci.';
   const nn=key==='nn';
   get('nnProfile').hidden=!(nn || key==='shared');
   form.elements.doctor.required=true;
@@ -28,6 +28,7 @@
     form.elements.doctor.closest('label').firstChild.textContent='Praktický lékař – jméno, adresa včetně PSČ, telefon a měsíc a rok poslední návštěvy';
   }
   const blocks=new Map();
+  const groups=key==='shared'?HealthSections(get('questions'),new Map(HealthQuestions[key].questions.map(q=>[q.id,q])),update):null;
   let injuries;
   for(const q of HealthQuestions[key].questions) {
     const box=document.createElement('fieldset'), legend=document.createElement('legend');
@@ -47,7 +48,8 @@
       details.remove();
       injuries=HealthInjuries(follow,text=>{if(answers.injury?.value==='yes') answers.injury.detail=text;});
     }
-    blocks.set(q.id,{box,follow,details});get('questions').append(box);
+    const section=groups?.byQuestion.get(q.id);
+    blocks.set(q.id,{box,follow,details,section});(section?.body||get('questions')).append(box);
   }
   const pediatric=key==='shared' && HealthQuestions.shared.pediatric;
   const declarationText=form.elements.truth.closest('label').querySelector('span');
@@ -56,12 +58,18 @@
   if(pediatric)get('questions').before(guidance);
   function update(){
     const active=new Set(HealthIntake.questions(key,scope,person(),answers).map(q=>q.id));
-    for(const [id,{box,follow,details}] of blocks){
-      box.disabled=box.hidden=!active.has(id);
-      if(box.hidden){delete answers[id];box.querySelectorAll('input').forEach(i=>i.checked=false);details.value='';}
+    groups?.refresh(active);
+    for(const [id,{box,follow,details,section}] of blocks){
+      box.disabled=box.hidden=!active.has(id) || !!section && section.choice!=='yes';
+      if(box.hidden){if(id==='injury' && answers[id]?.value==='yes')injuries.reset();delete answers[id];box.querySelectorAll('input[type=radio]').forEach(i=>i.checked=false);details.value='';
+        if(active.has(id) && section?.choice==='no')answers[id]={value:'no',detail:'',sectionNegative:true};
+      }
+      if(!box.hidden && answers[id]?.sectionNegative)delete answers[id];
       details.disabled=follow.hidden=answers[id]?.value!=='yes';
       if(id==='injury') follow.querySelectorAll('input,select,button').forEach(el=>el.disabled=follow.hidden);
     }
+    const eligible=HealthIntake.questions(key,scope,person(),answers);
+    if(eligible.length!==active.size || eligible.some(q=>!active.has(q.id))){update();return;}
     const age=form.elements.age;
     if(pediatric){
       const known=/^\d{1,3}$/.test(age.value),child=known && Number(age.value)<18;
@@ -90,9 +98,12 @@
     form.elements.birth.setCustomValidity(age>=0 && age<=120?'':'Zkontrolujte datum narození.');
   }
   if(key==='shared'){updateAge();form.elements.birth.onchange=()=>{updateAge();update();};}
-  if(profile.smoker===true) form.querySelector('input[name=smoke][value=yes]')?.click();
+
   if(preview){get('instructions').textContent='Náhled dotazníku. Otázky si můžete vyzkoušet. Pro odeslání použijte osobní odkaz klienta.';form.querySelector('button.primary').hidden=true;}
   form.elements.age.oninput=form.elements.sex.onchange=update;update();
+  if(profile.smoker===true && HealthIntake.questions(key,scope,person(),answers).some(q=>q.id==='smoke')){
+    groups?.byQuestion.get('smoke')?.radios[1].click();form.querySelector('input[name=smoke][value=yes]')?.click();
+  }
   const member=key==='shared' && params.get('member')==='1' && parent!==window;
   const frames=[];
   const primary=form.querySelector('button.primary');
