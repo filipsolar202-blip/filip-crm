@@ -57,13 +57,13 @@ const fixture = {
     const commit = batch => page.evaluate(batch=>providerImportCommit(batch),batch);
     const resolve = (batchId,entryId,action) => page.evaluate(({batchId,entryId,action})=>providerImportResolve(batchId,entryId,action),{batchId,entryId,action});
     const records = () => page.evaluate(()=>state.investmentRecords.map(r=>({raw:r,value:invCurrentValue(r),key:invRecordKey(r),client:r._providerClientId,isin:invIsin(r)})));
-    const openWorkbook = async (rows,provider='avant',fileName='synthetic-report.xlsx',date1904=false) => page.evaluate(async ({rows,provider,fileName,date1904})=>{
+    const openWorkbook = async (rows,provider='avant',fileName='synthetic-report.xlsx',date1904=false,area='fki') => page.evaluate(async ({rows,provider,fileName,date1904,area})=>{
       const workbook=XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(rows),'Report');
       workbook.Workbook={WBProps:{date1904}};
       const bytes=XLSX.write(workbook,{bookType:'xlsx',type:'array'});
-      await providerImportOpenFile(new File([bytes],fileName,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),provider,'fki');
-    },{rows,provider,fileName,date1904});
+      await providerImportOpenFile(new File([bytes],fileName,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),provider,area);
+    },{rows,provider,fileName,date1904,area});
 
     // Assertions below exercise the public parser, plan/commit API and the actual XLSX UI.
 
@@ -537,6 +537,73 @@ const fixture = {
     assert.equal(await page.locator('#providerImportCommitButton').isEnabled(),true);await page.locator('#providerImportCommitButton').click();
     assert.equal((await records())[0].value,125000);assert.equal((await records())[0].raw.providerValuation.date,'2026-10-01');
 
+    // One CODYA sheet contains FKI and OPF, including two "VIGO" labels.
+    const direct='DIRECT VIGO SICAV tř.R_CZK',vigo='VIGO PUBLIC I.PODFOND tř.A_CZK',
+      directIsin='CZ0008043429',vigoIsin='CZ0008051265';
+    const directLot=(qty,extra={})=>codyaRecord('QA Direct VIGO R',{'rp.ISIN':directIsin,
+      'Čistá investice':qty,'Počet vydaných CP':qty,'Upisovací hodnota':1,'Aktuální hodnota investice':qty,...extra});
+    const mixedRecords=[directLot(30000),directLot(20000,{'Datum připsání platby':'2025-03-01','Datum emise':'2025-04-02'}),
+      directLot(0,{'Datum připsání platby':'2026-09-01','Datum emise':'','Čistá investice':125000}),
+      directLot(100000,{ClientID:'2','RČ':'9102020003',Investor:'QA Beta Investor'})];
+    const mixedSnapshots=[{id:'qa-opf',company:'Codya',product:'VIGO PUBLIC I.PODFOND',isin:vigoIsin,
+      clientId:1,current:90000,invested:85000,date:'2026-08-31',manualAumOverride:true}];
+    const mixedRows=[{'RODNÉ ČÍSLO':'9001010007','MAJETEK V CZK':160000,[direct]:60000,[vigo]:100000},
+      {'RODNÉ ČÍSLO':'9102020003','MAJETEK V CZK':120000,[direct]:120000,[vigo]:0}];
+    const fundDates={[directIsin]:'2026-10-31',[vigoIsin]:'2026-11-30'};
+    const buildMixed=(rows,dates=fundDates,allowManual=false)=>page.evaluate(({rows,dates,allowManual})=>
+      providerImportBuildPlan(state,providerImportParseCodya(rows,{area:'all',fundDates:dates,allowManual})),{rows,dates,allowManual});
+    await reset({investmentRecords:mixedRecords,investmentSnapshots:mixedSnapshots});
+    const beforeMixed=await snapshot(),undated=await buildMixed(mixedRows,{});
+    assert.ok(undated.errors.length);assert.equal((await commit(undated)).ok,false);
+    assert.equal((await buildMixed(mixedRows)).entries.find(e=>e.isin===vigoIsin).status,'pending','manual values are protected by default');
+    assert.ok((await buildMixed([...mixedRows,mixedRows[0]])).errors.length,'duplicate owner rows must not be summed');
+    assert.ok((await buildMixed([{...mixedRows[0],'MAJETEK V CZK':1}])).errors.length);
+    assert.equal((await buildMixed([mixedRows[0]])).entries[0].canAccept,false,'multiple lots require independent corroboration');
+    const wrongTotal=await buildMixed([{...mixedRows[0],[direct]:71000,'MAJETEK V CZK':171000},mixedRows[1]]);
+    assert.equal(wrongTotal.entries[0].status,'pending');assert.equal(wrongTotal.entries[0].canAccept,false);
+    const mixedPlan=await buildMixed(mixedRows,fundDates,true);
+    assert.equal(mixedPlan.entries.length,3);assert.equal(mixedPlan.entries[0].parts.length,2);
+    assert.equal(mixedPlan.entries[0].waitingCount,1);assert.equal(mixedPlan.entries[1].targetKey.kind,'snapshot');
+    assert.equal(await snapshot(),beforeMixed);
+    await openWorkbook(mixedRows,'codya','both.xlsx',false,'all');
+    const dateFields=page.locator('#codyaDatesForm [data-fund-id]');
+    assert.equal(await dateFields.count(),2);assert.equal(await page.locator('#providerImportCommitButton').count(),0);
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.locator('#codyaDatesForm').evaluate(form=>form.scrollWidth<=form.clientWidth+1),'CODYA fund dates fit a phone');
+    await page.setViewportSize({width:1440,height:1080});
+    for(const [id,date] of Object.entries(fundDates))await page.locator('[data-fund-id="'+id+'"]').fill(date);
+    await page.locator('#codyaManual').check();await page.locator('#codyaCheck').click();
+    assert.equal(await snapshot(),beforeMixed);assert.equal(await page.locator('#providerImportBody .provider-needs-review').count(),0);
+    await page.locator('#providerImportCommitButton').click();
+    const results=JSON.parse(await snapshot());
+    assert.deepEqual(results.investmentRecords.map(r=>r.providerValuation?.current),[36000,24000,undefined,120000]);
+    assert.equal(results.investmentRecords[0].providerValuation.date,fundDates[directIsin]);
+    assert.equal(results.investmentRecords[0].providerValuation.nav,undefined,'never publish an inferred price as official NAV');
+    assert.deepEqual(results.investmentRecords[2],JSON.parse(beforeMixed).investmentRecords[2]);
+    assert.equal(results.investmentSnapshots[0].current,100000);assert.equal(results.investmentSnapshots[0].date,fundDates[vigoIsin]);
+    assert.equal(results.providerImports[0].originalFiles[0].name,'both.xlsx');
+    await page.reload();
+    const repeated=await buildMixed([...mixedRows].reverse());assert.ok((await commit(repeated)).duplicate);
+    const nextMonth=await buildMixed([{...mixedRows[0],[direct]:65000,[vigo]:105000,'MAJETEK V CZK':170000},
+      {...mixedRows[1],[direct]:130000,'MAJETEK V CZK':130000}],{[directIsin]:'2026-11-30',[vigoIsin]:'2026-12-15'});
+    assert.ok(nextMonth.entries.every(e=>e.status==='auto'),'a new month follows the existing confirmed link');
+    assert.ok((await commit(nextMonth)).ok);
+    assert.equal((await records()).length,4);assert.equal(await page.evaluate(()=>state.investmentSnapshots[0].current),105000);
+    assert.equal((await buildMixed(mixedRows)).entries[0].status,'pending','an older statement cannot overwrite a newer one');
+    await reset({investmentRecords:[mixedRecords[2]]});
+    const waitingOnly=await buildMixed([{'RODNÉ ČÍSLO':'9001010007',[direct]:0},mixedRows[1]]);
+    assert.ok(waitingOnly.entries.some(e=>e.waitingOnly&&e.status==='unchanged'&&!e.canAccept),'an unissued position is never closed by a zero');
+    await reset({investmentRecords:[directLot(100000,{'Datum emise':'2024-12-01'})]});
+    const invalidIssue=await buildMixed([{'RODNÉ ČÍSLO':'9001010007',[direct]:120000}]);
+    assert.ok(invalidIssue.entries[0].dateConflict&&!invalidIssue.entries[0].canAccept);
+    assert.ok((await commit(invalidIssue)).ok);
+    const laterIssue=await buildMixed([{'RODNÉ ČÍSLO':'9001010007',[direct]:130000}],{[directIsin]:'2026-11-30'});
+    assert.ok((await commit(laterIssue)).ok);
+    assert.equal(await page.evaluate(()=>providerImportPending().length),1,'same unresolved date conflict is shown only once');
+    assert.equal(await page.evaluate(()=>providerImportPending(1)[0].entry.incoming.current),130000);
+    assert.ok((await resolve(laterIssue.id,laterIssue.entries[0].id,'keep')).ok);
+    assert.equal(await page.evaluate(()=>providerImportPending().length),0);
+    assert.equal(await page.evaluate(()=>state.providerImports.length),2,'both statements stay accessible');
     assert.deepEqual(errors,[],'no JavaScript errors in the isolated CRM');
     assert(dialogs.every(message=>/Uložení se nezdařilo/.test(message)),'only deliberately simulated persistence failures may show a dialog: '+JSON.stringify(dialogs));
     console.log('PASS: Avant/Codya parsing and source dates, identity/class/transaction isolation, protected manual values, reviewed new positions, idempotence, stale-preview and persistence rollback, redemption value vs cash, real XLSX UI, client/field warnings, keyboard and mobile review.');
