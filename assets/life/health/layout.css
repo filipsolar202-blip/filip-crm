@@ -1,12 +1,20 @@
-#interactive label:has(> input:not([type=radio],[type=checkbox])),#interactive label:has(> select),#interactive label:has(> textarea){
+.health-person label:has(> input:not([type=radio],[type=checkbox])),.health-person label:has(> select),.health-person label:has(> textarea){
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:1rem;align-items:center;margin:.55rem 0;width:100%
 }
-#interactive :is(input,textarea,select){min-width:0}
-#interactive label:has(> input[type=radio]){display:inline-flex;align-items:center;gap:.45rem;margin-right:1rem;min-height:44px}
-#interactive .health-panel{background:white;padding:.85rem 1rem}
+.health-person :is(input,textarea,select){min-width:0}
+.health-person label:has(> input[type=radio]){display:inline-flex;align-items:center;gap:.45rem;margin-right:1rem;min-height:44px}
+.health-person .health-panel{background:white;padding:.85rem 1rem}
 .health-panel>summary{color:#254767}
 .health-panel>summary small{float:right;font-weight:500;color:#496377}
 .health-panel>fieldset>legend{position:absolute;clip-path:inset(100%)}
-#interactive .health-panel>fieldset{border:0;margin:0;padding:0}
-#interactive svg{display:block;margin:auto;background:#edf5fa;border-radius:45%;padding:5px}
-@media(max-width:600px){#interactive label:has(> input:not([type=radio],[type=checkbox])),#interactive label:has(> select),#interactive label:has(> textarea){grid-template-columns:1fr;gap:.25rem}}
+.health-person .health-panel>fieldset{border:0;margin:0;padding:0}
+.health-person svg{display:block;margin:auto;background:#edf5fa;border-radius:45%;padding:5px}
+@media(max-width:600px){.health-person label:has(> input:not([type=radio],[type=checkbox])),.health-person label:has(> select),.health-person label:has(> textarea){grid-template-columns:1fr;gap:.25rem}}
+
+main{max-width:1520px;width:96%}
+.person-tabs{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1rem}
+.person-tabs button{border-radius:10px;font-weight:650;overflow-wrap:anywhere}
+.person-tabs button[aria-pressed=true]{background:#244c70;border-color:#244c70;color:white}
+.health-person[hidden],.actions[hidden],.person-tabs[hidden]{display:none}
+@media(max-width:600px){main{width:100%}}
+body:has(.person-tabs)>section[data-user-content]{display:none}

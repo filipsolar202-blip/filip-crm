@@ -65,7 +65,7 @@ const root = path.resolve(__dirname,'../..');
       const preview=await ctx.newPage();
       await preview.goto(await crm.locator('#healthPreview').getAttribute('href'));
       await preview.locator('#interactive').waitFor();
-      assert.equal(await preview.locator('#interactive button.primary').isVisible(),false);
+      assert.equal(await preview.locator('.actions button.primary').isVisible(),false);
       await preview.close();
       await crm.locator('#healthClient').selectOption('1');
       await crm.locator('#healthCase').selectOption('30');
@@ -77,8 +77,18 @@ const root = path.resolve(__dirname,'../..');
       const familyPreview=await ctx.newPage();
       await familyPreview.goto(await crm.locator('#healthPreview').getAttribute('href'));
       assert.equal(await familyPreview.locator('#interactive [name=name]').inputValue(),'Test Partner');
-      assert.equal(await familyPreview.frameLocator('iframe').locator('[name=height]').inputValue(),'117');
-      const child=familyPreview.frameLocator('iframe').locator('#interactive');
+      await familyPreview.setViewportSize({width:1600,height:1000});
+      assert.ok((await familyPreview.locator('main').boundingBox()).width>1450);
+      assert.equal(await familyPreview.locator('iframe').count(),0);
+      assert.equal(await familyPreview.locator('.health-person:visible').count(),1);
+      await familyPreview.getByRole('button',{name:'Test Dítě',exact:true}).click();
+      const child=familyPreview.locator('#health-person-2');
+      assert.equal(await child.locator('[name=height]').inputValue(),'117');
+      await child.locator('[name=weight]').fill('23');
+      await familyPreview.getByRole('button',{name:'Test Partner',exact:true}).click();
+      assert.equal(await child.isVisible(),false);
+      await familyPreview.getByRole('button',{name:'Test Dítě',exact:true}).click();
+      assert.equal(await child.locator('[name=weight]').inputValue(),'23');
       assert.equal(await child.locator('[name=child3][value=yes]').isVisible(),false);
       await expandSections(child);
       await child.locator('[name=area_care][value=yes]').check();
@@ -178,14 +188,16 @@ const root = path.resolve(__dirname,'../..');
       for(const checkbox of await form.getByRole('checkbox').all()) await checkbox.check();
       if(insurer==='shared'){
 
-        const extra=client.frameLocator('iframe').first().locator('#interactive');
+        await client.getByRole('button',{name:'Test Partner',exact:true}).click();
+        const extra=client.locator('#health-person-2');
         for(const [k,v] of Object.entries({name:'Test Partner',birth:'1990-04-04',height:'172',weight:'67'}))assert.equal(await extra.locator('[name="'+k+'"]').inputValue(),v);
         await expandSections(extra);await extra.locator('[name=doctorContact]').fill('Ordinace Test');
         await extra.locator('[name=doctor]').fill('Test lékař');
         await extra.locator('[name=sex]').selectOption('female');
         for(const no of await extra.locator('fieldset input[value=no]:visible').all())await no.check();
         for(const check of await extra.getByRole('checkbox').all())await check.check();
-        const kid=client.frameLocator('iframe').nth(1).locator('#interactive');
+        await client.getByRole('button',{name:'Test Dítě',exact:true}).click();
+        const kid=client.locator('#health-person-3');
         await expandSections(kid);await kid.locator('[name=doctorContact]').fill('Ordinace Test');
         await kid.locator('[name=weight]').fill('22');
         await kid.locator('[name=sex]').selectOption('female');
@@ -198,9 +210,12 @@ const root = path.resolve(__dirname,'../..');
         for(const no of await kid.locator('fieldset input[value=no]:visible').all()){
           if(!await kid.locator('input[name="'+await no.getAttribute('name')+'"]:checked').count())await no.check();
         }
+        await client.getByRole('button',{name:'Test Partner',exact:true}).click();
+        await client.locator('.actions button.primary').click();
+        assert.ok(await kid.isVisible());
         await kid.locator('[name=truth]').check();await kid.locator('[name=consent]').check();
       }
-      await form.locator('button.primary').click();
+      await client.locator('button.primary:visible').click();
     }else{
       await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
       for(const checkbox of await client.locator('#upload').getByRole('checkbox').all()) await checkbox.check();
