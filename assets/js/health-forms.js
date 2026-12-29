@@ -117,7 +117,7 @@ window.CrmHealthForms = (() => {
     if (!r.responses.length) {
       if(r.url){const a=document.createElement('a');a.textContent='Otevřít osobní dotazník';a.href=r.url;a.target='_blank';a.rel='noopener';byId('healthActions').append(a);}
       action('Připravit e-mail',()=>prepareClientEmail(client,{externalTracking:true,to:client.email||'',subject:r.name,
-        body:r.healthScope?'Dobrý den,\n\nprosím vyplňte zdravotní dotazník pro '+title(r)+' přímo v osobním odkazu. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url:'Dobrý den,\n\n'+(HealthForms[r.insurer].file?'v osobním odkazu najdete dotazník':'v příloze najdete dotazník')+' pro '+title(r)+'. Vyplňte jej prosím a předejte mi jej jako PDF přes osobní odkaz. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url}));
+        body:r.healthScope?'Dobrý den,\n\nprosím Vás o vyplnění zdravotního dotazníku. Potřebuji ho k přípravě pojistné smlouvy podle varianty, na které jsme se domluvili.\n\nDotazník můžete vyplnit zde:\n'+r.url+'\n\nVaše odpovědi projdu a v případě potřeby Vám zavolám.\n\nPřeji Vám hezký den.':'Dobrý den,\n\n'+(HealthForms[r.insurer].file?'v osobním odkazu najdete dotazník':'v příloze najdete dotazník')+' pro '+title(r)+'. Vyplňte jej prosím a předejte mi jej jako PDF přes osobní odkaz. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url}));
       if (!r.healthScope && !HealthForms[r.insurer].file) byId('healthResult').textContent='Před odesláním přiložte do e-mailu dotazník z návrhu pojišťovny.';
       if (!r.sentDate){
         const o=state.opportunities.find(x=>String(x.id)===String(r.opportunityId)&&String(x.clientId)===String(client.id));
