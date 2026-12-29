@@ -1,4 +1,5 @@
 window.HealthForms = {
+  shared: {name:'Společný zdravotní dotazník'},
   nn: {name:'NN · Orange Risk', file:'nn-p06.pdf', source:'https://www.nn.cz/pro-klienty/pojisteni/nn-orange-risk/dokumenty/'},
   koop: {name:'Kooperativa · FLEXI', file:'koop-flexi.pdf', source:'https://www.koop.cz/dokumenty-ke-stazeni/dokumenty-k-pojisteni-osob/rizikove-zivotni-pojisteni-flexi'},
   allianz: {name:'Allianz · ŽIVOT', reference:'allianz-dokumentace.pdf#page=86', source:'https://www.allianz.cz/cs_CZ/pojisteni/pro-klienty/dokumenty-a-formulare.html'},

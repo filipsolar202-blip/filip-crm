@@ -7,15 +7,20 @@
   const person=()=>Object.fromEntries(fields.map(k=>[k,form.elements[k].value.trim()]));
   const answers={};
   get('insurer').textContent=HealthForms[key].name;
-  get('source').href=HealthForms[key].file;
+  if (HealthForms[key].file) get('source').href=HealthForms[key].file;
+  else get('source').hidden=true;
   get('edition').textContent=HealthQuestions[key].version;
   get('instructions').textContent='Vyplňte údaje za jednu pojištěnou osobu. U kladné odpovědi se otevřou doplňující otázky. Odpovědi projde váš poradce.';
   form.hidden=false;
   if(key==='koop') get('instructions').textContent+=' U kladných zdravotních odpovědí pojišťovna požaduje také lékařskou zprávu. Její předání s vámi domluví poradce.';
   const nn=key==='nn';
-  get('nnProfile').hidden=!nn;
+  get('nnProfile').hidden=!(nn || key==='shared');
   form.elements.doctor.required=true;
+  if (key==='shared') {
+    form.elements.doctor.closest('label').firstChild.textContent='Praktický lékař – jméno, adresa včetně PSČ, telefon a měsíc a rok poslední návštěvy';
+  }
   const blocks=new Map();
+  let injuries;
   for(const q of HealthQuestions[key].questions) {
     const box=document.createElement('fieldset'), legend=document.createElement('legend');
     legend.textContent=q.label;box.append(legend);
@@ -24,12 +29,16 @@
       const wrap=document.createElement('label'),input=document.createElement('input');
       input.type='radio';input.name=q.id;input.value=v;input.required=true;
       wrap.append(input,' '+label);box.append(wrap);
-      input.onchange=()=>{answers[q.id]={value:v,detail:''};details.value='';update();};
+      input.onchange=()=>{answers[q.id]={value:v,detail:''};details.value='';if (q.id==='injury' && v==='yes') injuries.collect();update();};
     }
     const follow=document.createElement('div'), prompt=document.createElement('p'), details=document.createElement('textarea');
     prompt.style.whiteSpace='pre-line';prompt.textContent=q.prompt||'Popište obtíže nebo okolnosti, kdy nastaly, průběh léčby a současný stav.';
     details.setAttribute('aria-label','Podrobnosti k odpovědi · '+q.label);details.rows=3;details.maxLength=6000;details.required=true;
     details.oninput=()=>{answers[q.id].detail=details.value;};follow.append(prompt,details);box.append(follow);
+    if (key==='shared' && q.id==='injury') {
+      details.remove();
+      injuries=HealthInjuries(follow,text=>{if(answers.injury?.value==='yes') answers.injury.detail=text;});
+    }
     blocks.set(q.id,{box,follow,details});get('questions').append(box);
   }
   function update(){
@@ -38,6 +47,7 @@
       box.disabled=box.hidden=!active.has(id);
       if(box.hidden){delete answers[id];box.querySelectorAll('input').forEach(i=>i.checked=false);details.value='';}
       details.disabled=follow.hidden=answers[id]?.value!=='yes';
+      if(id==='injury') follow.querySelectorAll('input,select,button').forEach(el=>el.disabled=follow.hidden);
     }
     const age=form.elements.age;
     age.setCustomValidity(nn && age.value && (Number(age.value)<15)!==scope?.startsWith('child')?'Věk neodpovídá zvolené verzi NN. Požádejte poradce o správný odkaz.':'');
@@ -45,9 +55,14 @@
   form.elements.age.oninput=form.elements.sex.onchange=update;update();
   form.onsubmit=async e=>{
     e.preventDefault();
-    const data={type:'life-health-answers',formId:'life-health',status:'ready',version:1,insurer:key,scope,edition:HealthQuestions[key].version,person:person(),answers:structuredClone(answers),consent:form.elements.consent.checked,crmFormRequest:params.get('request')};
+    if (!form.reportValidity() || !form.elements.truth.checked) return;
+    const declaration = {
+      text: form.elements.truth.closest('label').querySelector('span').textContent,
+      confirmedAt: new Date().toISOString()
+    };
+    const data={type:'life-health-answers',formId:'life-health',status:'ready',version:1,declaration,insurer:key,scope,edition:HealthQuestions[key].version,person:person(),answers:structuredClone(answers),consent:form.elements.consent.checked,crmFormRequest:params.get('request')};
     if(!HealthIntake.valid(data,{id:data.crmFormRequest,insurer:key,healthScope:scope})){status.textContent='Zkontrolujte údaje a doplňte podrobnosti ke kladným odpovědím.';return;}
-    const button=form.querySelector('button');button.disabled=true;
+    const button=form.querySelector('button.primary');button.disabled=true;
     try{if(await FormContext.submit(data,'life-health')){form.hidden=true;status.textContent='Odpovědi byly předány poradci.';}}finally{button.disabled=false;}
   };
 })();

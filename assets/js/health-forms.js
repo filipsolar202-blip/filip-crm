@@ -20,6 +20,7 @@ window.CrmHealthForms = (() => {
         'K připravované zprávě přiložte dotazník z konkrétního návrhu pojišťovny.') +
         (p.reference ? ` <a href="${base+p.reference}" target="_blank" rel="noopener">Otázky ve vzorové dokumentaci</a>.` : '') +
         ` <a href="${p.source}" target="_blank" rel="noopener">Podklady pojišťovny</a>`;
+      if(product.value==='shared') byId('healthSource').textContent='Jeden osobní odkaz pro společný sběr zdravotních údajů. Rozsah vychází z porovnání FLEXI, Generali a UNIQA, plného dotazníku NN pro dospělé a živého dotazníku Allianz ŽIVOT pro dospělé. Před podáním ověřte požadavky zvolené pojišťovny.';
       byId('healthScopeLabel').hidden=product.value!=='nn';
       if(product.value==='nn') byId('healthSource').insertAdjacentText('beforeend',' Rozsah vyberte podle krytí v návrhu a tabulky na první straně dotazníku. Při kladné odpovědi se dospělým otevře celý dotazník.');
       btn.disabled = !client.value || product.value==='nn' && !byId('healthScope').value;
@@ -66,7 +67,7 @@ window.CrmHealthForms = (() => {
     if (!r.responses.length) {
       action('Připravit e-mail',()=>prepareClientEmail(client,{externalTracking:true,to:client.email||'',subject:r.name,
         body:r.healthScope?'Dobrý den,\n\nprosím vyplňte zdravotní dotazník pro '+title(r)+' přímo v osobním odkazu. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url:'Dobrý den,\n\n'+(HealthForms[r.insurer].file?'v osobním odkazu najdete dotazník':'v příloze najdete dotazník')+' pro '+title(r)+'. Vyplňte jej prosím a předejte mi jej jako PDF přes osobní odkaz. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url}));
-      if (!HealthForms[r.insurer].file) byId('healthResult').textContent='Před odesláním přiložte do e-mailu dotazník z návrhu pojišťovny.';
+      if (!r.healthScope && !HealthForms[r.insurer].file) byId('healthResult').textContent='Před odesláním přiložte do e-mailu dotazník z návrhu pojišťovny.';
       if (!r.sentDate) action('Potvrdit skutečné odeslání',()=>change({sentDate:today()}));
     } else {
       if (r.responses[0]?.intake) byId('healthResult').innerHTML=answerView(r.responses[0].intake,false);
@@ -82,7 +83,7 @@ window.CrmHealthForms = (() => {
     }
   }
   function answerView(a,risksOnly) {
-    const rows=HealthIntake.questions(a.insurer,a.scope,a.person,a.answers)
+    const rows=HealthIntake.questions(a.insurer,a.scope,a.person,a.answers,a.edition)
       .filter(q=>!risksOnly || (q.group!=='insurance' && a.answers[q.id].value==='yes'));
     if(risksOnly && !rows.length) return '';
     const p=a.person;
@@ -106,7 +107,7 @@ window.CrmHealthForms = (() => {
     const r=matches[0].record;
     if (r.responses.some(response=>response.deliveryId===id)) return true;
     const updatedAt=r.updatedAt, receivedAt=new Date(Number(time)||Date.now()).toISOString();
-    r.responses.push({id,deliveryId:id,receivedAt,...(interactive?{intake:structuredClone(a),filename:'Interaktivní dotazník'}:{filename:'Zdravotní dotazník.pdf'})});
+    r.responses.push({id,deliveryId:id,receivedAt,...(a.declaration ? {declaration:structuredClone(a.declaration)} : {}),...(interactive?{intake:structuredClone(a),filename:'Interaktivní dotazník'}:{filename:'Zdravotní dotazník.pdf'})});
     r.updatedAt=new Date().toISOString();
     if (!persist()) {r.responses.pop(); r.updatedAt=updatedAt; return false;}
     if(byId('healthRecord')?.classList.contains('show') && byId('healthRecord').dataset.request===id) detail(id);

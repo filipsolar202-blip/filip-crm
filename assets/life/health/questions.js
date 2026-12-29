@@ -486,3 +486,151 @@ window.HealthQuestions = {
     ]
   }
 };
+
+// Společný podklad pro poradce. Původní verze dotazníků zůstávají samostatné.
+{
+  const topics = HealthQuestions.koop.questions.filter(q => !['k4','k5'].includes(q.id));
+  const supplements = {
+    smoke: ['Kouříte nyní nebo jste někdy kouřil/a, včetně elektronických cigaret?', 'Uveďte druh, denní množství a období od začátku do ukončení nebo do současnosti.'],
+    dependence: ['Máte nebo jste měl/a závislost na alkoholu, návykových látkách, lécích nebo hraní?', 'Uveďte druh, období a případnou doporučenou či absolvovanou léčbu.'],
+  };
+  const shared = topics.map(q => {
+    let {label,prompt,hint} = q;
+    if (supplements[q.id]) [label,prompt] = supplements[q.id];
+    if (/^k[12]/.test(q.id)) {
+      hint = 'Uveďte i dřívější obtíže. Připište první výskyt, poslední obtíže a současný stav. Pokud přesné datum neznáte, uveďte přibližné období.';
+      if (q.id==='k1a') prompt += '\nProběhlo onemocnění v posledních 10 letech?';
+    }
+    return {...q,label,prompt,hint};
+  });
+  const question = (id,label,prompt) => ({id,label,prompt,group:'medical'});
+  shared.push(
+    question('injury','Měl/a jste úraz v posledních 7 letech nebo kdykoli dříve úraz s trvalými následky?', 'Uveďte každý úraz zvlášť.'),
+    question('defect','Máte nebo jste měl/a vrozenou vadu?', 'Jakou vadu, kdy se projevila a jak se léčila?'),
+    question('medication','Užíváte léky nebo jste v souvislosti se zdravotními obtížemi léky užíval/a?', 'U každého léku uveďte důvod, název, dávku a dobu užívání. Pokud název neznáte, napište to.'),
+    question('monitoring','Sleduje nebo sledoval vás pravidelně odborný lékař?', 'Uveďte důvod, lékaře, pracoviště, četnost kontrol a poslední výsledek.'),
+    question('exams','Proběhlo v posledních 10 letech odborné vyšetření nebo vám bylo další vyšetření doporučeno či naplánováno?', 'Připište důvod, měsíc a rok, výsledek nebo termín. Uveďte i očekávané výsledky.'),
+    question('hospital','Byl/a jste v posledních 10 letech v nemocnici nebo vám byla hospitalizace doporučena či naplánována?', 'Uveďte důvod a období od přijetí do propuštění, případně plánovaný nástup.'),
+    question('surgery','Prodělal/a jste operaci nebo vám byla operace doporučena či naplánována?', 'Uveďte zákrok, důvod, měsíc a rok, výsledek nebo plánovaný termín.'),
+    question('incapacity','Jste nyní v pracovní neschopnosti nebo trvala některá vaše neschopnost během posledních 5 let déle než 3 týdny?', 'Uveďte příčinu, začátek a konec každé pracovní neschopnosti.'),
+    {...HealthQuestions.nn.questions.find(q=>q.id==='adult6'),group:'insurance'}
+  );
+  HealthQuestions.shared = {version:'Společný poradenský dotazník · 2026-12-29',questions:shared};
+}
+
+// Zachovat znění odevzdaných odpovědí i po rozšíření společného dotazníku.
+{
+  const previous = HealthQuestions.shared;
+  const questions = previous.questions.map(q => ({...q}));
+  const byId = Object.fromEntries(questions.map(q => [q.id,q]));
+  function revise(id,label,prompt) {
+    Object.assign(byId[id],{label,prompt});
+  }
+  function add(id,label,prompt,when) {
+    questions.push({id,label,prompt,group:'medical',when});
+  }
+  revise('injury','Měl/a jste v posledních 7 letech jakýkoli úraz, nebo jste kdykoli v životě kvůli úrazu či otravě vyhledal/a lékaře, léčil/a se nebo měl/a trvalé následky?', 'Přidejte každý případ zvlášť, včetně starších již zahojených poranění ošetřených lékařem. U otravy uveďte látku, pokud ji znáte.');
+  revise('smoke','Užíváte nebo jste někdy užíval/a tabákové či nikotinové výrobky, elektronické cigarety nebo náhražky nikotinu?', 'Uveďte každý druh zvlášť (například cigarety, vaporizér, doutník, dýmka, vodní dýmka, nikotinové žvýkačky či náplasti), množství, jednotku, četnost a období. Uveďte, které jste užíval/a během posledních 12 měsíců.');
+  revise('alcohol','Pijete alkohol nebo jste dříve denně pil/a více než 2 l piva, 0,5 l vína či 0,1 l lihovin?', 'Kolik sklenic obvykle vypijete za týden? Uveďte druh a velikost nápoje. Pokud jste překračoval/a uvedené denní množství, uveďte kdy a jak dlouho.');
+  revise('adult6','Odmítla vás někdy pojišťovna pojistit, vypověděla vám životní či úrazové pojištění, odstoupila od smlouvy nebo vám nabídla nestandardní podmínky či zdravotní výluku?', 'Uveďte pojišťovnu, rok, důvod a podmínky. U výpovědi upřesněte, za jak dlouho po uzavření smlouvy k ní došlo.');
+  byId.medication.prompt += ' Zahrňte i dříve předepsanou léčbu delší než 5 dní kromě běžné chřipky či nachlazení. U léčby delší než 3 týdny v posledních 5 letech rozlište jednotlivé důvody a délku.';
+  byId.hospital.label = 'Byl/a jste v posledních 10 letech v nemocnici, kdykoli dříve hospitalizován/a nebo ošetřen/a na pohotovosti kvůli uvedenému onemocnění či úrazu, nebo se hospitalizace plánuje či doporučuje?';
+  for(const q of questions.filter(q=>/^k[12]/.test(q.id))) {
+    q.hint += ' U každé diagnózy uveďte také četnost kontrol, jméno a adresu specialisty, léčbu a dávky léků, případnou pohotovost, počet dní absence a omezení běžných činností.';
+  }
+  add('family','Zjistili u některého z vašich biologických rodičů nebo sourozenců před 60. narozeninami rakovinu, srdečně-cévní onemocnění, cukrovku, Huntingtonovu, Alzheimerovu nebo Parkinsonovu nemoc?', 'Pro každou nemoc uveďte počet příbuzných, příbuzenský vztah a věk při diagnóze. U cukrovky rozlište výskyt ve věku 20 až 60 let. U anginy pectoris, infarktu a mrtvice uveďte i případné úmrtí a nejnižší věk při diagnóze či úmrtí. Jména příbuzných neuvádějte.');
+  add('weightLoss','Zhubl/a jste v posledních 12 měsících?', 'Kolik kilogramů celkem za 12 měsíců a kolik za poslední 2 měsíce? Uveďte důvod a případné vyšetření.');
+  add('claimHistory','Žádal/a jste někdy o pojistné plnění kvůli invaliditě nebo závažnému onemocnění?', 'Uveďte kdy, důvod a výsledek žádosti. Pokud se stále posuzuje, uveďte to.');
+  add('immune','Léčil/a jste se někdy nebo jste navštívil/a lékaře kvůli poruše imunity, autoimunitnímu onemocnění či alergii na lék?', 'Uveďte diagnózu, případný lék a reakci, první a poslední obtíže, léčbu a současný stav.');
+  add('ent','Vyhledal/a jste někdy lékaře kvůli jinému dosud neuvedenému onemocnění uší, nosu, krku nebo úst?', 'Uveďte diagnózu, kdy skončily příznaky, léčba či sledování a zda jste zcela bez obtíží.');
+  add('stroke','Šlo o mrtvici nebo přechodnou ischemickou ataku (TIA)?','Kolik epizod jste prodělal/a, kdy byla poslední a kdy jste byl/a v nemocnici? Přetrvává ochrnutí, potřeba vozíku nebo upoutání na lůžko?', 'k1c');
+  add('bp','Léčil/a jste se s vysokým tlakem?', 'Uveďte poslední naměřený tlak, četnost kontrol lékařem za rok mimo prevenci, hospitalizace v posledních 3 letech, léky a doporučená vyšetření.', 'k1b');
+  add('lipids','Máte nebo jste měl/a zvýšený cholesterol?', 'Uveďte poslední známou hodnotu HDL v mmol/l, výskyt zvýšeného cholesterolu u rodičů nebo sourozenců, léky, změny léku či dávkování za posledních 6 měsíců a další doporučenou léčbu.', 'k2a');
+  add('asthma','Šlo o astma nebo jiné chronické dýchací obtíže?', 'Popište dušnost mezi záchvaty, inhalátory, kortikoidy, kyslík a případnou rychlou pomoc. Uveďte počet hospitalizací, kdy byla poslední a výsledky spirometrie, měření výdechu nebo RTG hrudníku za posledních 5 let.', 'k2b');
+  add('sleepApnea','Byla vám diagnostikována spánková apnoe?', 'Uveďte používání CPAP/BIPAP v noci, případnou operaci a výsledky následného vyšetření ve spánkové laboratoři.', 'k2b');
+  const more = {
+    k1a:'Uveďte i neobvyklé výrůstky, cysty a melanom. Připojte výsledek biopsie, případnou recidivu a plán kontrol.',
+    k1b:'U bolesti na hrudi uveďte počet a poslední epizodu, výsledek zátěžového EKG či angiografie. U trombózy počet epizod a léky na ředění krve.',
+    k1d:'U úzkostí uveďte souvislost s pracovní zátěží, dny absence, případnou žádost o invaliditu a zda se vyskytly sebevražedné myšlenky či pokus.',
+    k1e:'U talasémie uveďte poslední výsledky a případnou transfuzi nebo transplantaci kostní dřeně.',
+    k1g:'U bolesti zad popište příčinu, délku obtíží, denní léky, počet dní absence, omezení, hospitalizaci a provedenou či plánovanou operaci.',
+    k2c:'U kolitidy uveďte četnost kolonoskopie a epizod za rok. U refluxu uveďte počet epizod za měsíc, Barrettův jícen a případné krvácení.',
+    k2d:'U ledvinových kamenů uveďte počet a datum poslední epizody a případné poškození ledvin.',
+    k2h:'Uveďte i jiné hormonální poruchy. Při onemocnění štítné žlázy popište srdeční obtíže, operaci, její výsledek a případné komplikace.'
+  };
+  for(const [id,prompt] of Object.entries(more)) byId[id].prompt+='\n'+prompt;
+  HealthQuestions.shared={version:'Společný poradenský dotazník · UNIQA 1',questions,previous};
+}
+
+// NN P-06 0926 (dospělý, plný rozsah) a vzor Allianz ŽIVOT, strany 86–87.
+{
+  const previous = HealthQuestions.shared;
+  const questions = previous.questions.map(q => ({...q}));
+  const byId = Object.fromEntries(questions.map(q => [q.id,q]));
+
+  byId.k2j.label = 'Máte nebo jste měl/a zrakovou vadu či jiné onemocnění očí?';
+  byId.k2j.prompt += '\nKolik dioptrií máte na každém oku? Uveďte i případnou změnu a zda péče dosud probíhá.';
+  byId.k3b.label = 'Máte nebo jste měl/a změněnou pracovní schopnost, invaliditu, sníženou soběstačnost, status OZZ či průkaz ZTP nebo ZTP/P, případně jste o ně žádal/a?';
+  byId.k3b.prompt += '\nUveďte i zamítnutou žádost, datum rozhodnutí a případný stupeň invalidity.';
+  byId.k3a.prompt += '\nČekáte-li na výsledky, kdy se příčina obtíží poprvé projevila? Uveďte i nejistou diagnózu.';
+  byId.exams.prompt += '\nZahrňte i objednání nebo sledování v posledních 12 měsících kvůli zjištění příčiny potíží, i když se diagnóza nepotvrdila.';
+  byId.medication.prompt += '\nUveďte rovněž všechny současné léky a každý lék užívaný déle než 2 týdny během posledních 12 měsíců.';
+  byId.medication.label = 'Užíváte nyní nějaký lék nebo jste v minulosti užíval/a léky, včetně léčby zdravotních obtíží?';
+  byId.defect.label = 'Máte nebo jste měl/a vrozenou vadu, deformitu části těla nebo amputaci?';
+  byId.incapacity.label += ' Zahrňte i období, kdy jste ze zdravotních důvodů nemohl/a vykonávat obvyklou práci bez vystavené neschopenky.';
+  byId.smoke.prompt += '\nU klasických cigaret uveďte zvlášť, zda jejich počet někdy v posledních 12 měsících přesáhl 20 denně.';
+  byId.k1a.label += ' Zahrňte i podezření na nádor nebo přednádorový nález.';
+  byId.k1a.prompt += '\nJaký nález nebo test vedl k podezření (např. cytologie, PSA) a jak dopadla další vyšetření?';
+  byId.k2g.label += ' Uveďte i parazitární onemocnění.';
+  byId.k2i.label += ' Uveďte i sledovaná nebo odstraněná mateřská znaménka.';
+  byId.k2e.prompt += '\nZahrňte také vyšetření plodnosti a pohlavně přenosná onemocnění.';
+  byId.k2f.prompt += '\nZahrňte také vyšetření plodnosti a pohlavně přenosná onemocnění.';
+  byId.surgery.label = 'Podstoupil/a jste operaci nebo jiný lékařský zákrok, případně vám byl zákrok doporučen či naplánován?';
+  byId.k3c.label = 'Máte nebo jste měl/a jiné dosud neuvedené potíže, včetně příznaků bez vyšetření nebo diagnózy?';
+  byId.k3c.prompt = 'Co jste pozoroval/a a od kdy (například krev v moči nebo stolici, novou bulku či zvětšené uzliny)? Uveďte případné vyšetření a výsledek.';
+  questions.push({
+    id:'parallelInsurance',group:'insurance',
+    label:'Máte jinde úrazové pojištění s denními dávkami, trvalými následky či pracovní neschopností, nebo o ně žádáte? Bylo vám v posledních 3 letech sjednáno jiné pojištění osob či o něm nyní jednáte?',
+    prompt:'U každé smlouvy či návrhu napište pojišťovnu, datum, druh pojištění a částku pro každé riziko (Kč nebo Kč/den). Rozlište podaný návrh a uzavřenou smlouvu.'
+  });
+  byId.adult6.prompt += '\nZahrňte také odmítnutí či ukončení jednotlivého připojištění.';
+  HealthQuestions.shared = {version:'Společný poradenský dotazník · NN a Allianz 1', questions, previous};
+}
+
+// Živý dynamický dotazník Allianz ŽIVOT, dospělá osoba, 29. 12. 2026.
+{
+  const previous = HealthQuestions.shared;
+  const details = {
+    k3b: 'U každé žádosti uveďte měsíc a rok podání i rozhodnutí, ukončení nebo odmítnutí a příslušný důvod.',
+    k2j: 'Pokud přesný počet dioptrií neznáte, u každého oka uveďte, zda přesahuje 7 dioptrií, případně „nevím“. U ztráty zraku rozlište částečnou a úplnou.',
+    k2g: 'U každé infekce uveďte počet epizod, zda léčba pokračuje a měsíc a rok jejího ukončení. Rozlište boreliózu a neuroboreliózu. U tuberkulózy uveďte případný návrat nemoci a zda léčba skončila v posledních 24 měsících. U žloutenky uveďte typ, pokud ho znáte.',
+    k1b: 'U křečových žil uveďte místo (například jícen či dolní končetiny), zda byl zákrok doporučen a kdy proběhl. U žilní trombózy uveďte, zda následovala po úrazu a kdy skončila léčba. U cévní mozkové příhody uveďte věk při příhodě.',
+    k1e: 'U leidenské mutace uveďte, zda jde podle zprávy o heterozygotní nebo homozygotní formu, případně „nevím“. ',
+    bp: 'Pokud přesné poslední měření u lékaře neznáte, můžete uvést rozmezí. Horní tlak do 140, 141–160 nebo od 161 mmHg. Dolní tlak do 90, 91–100 nebo od 101 mmHg. Případně napište „nevím“.',
+    lipids: 'Doplňte také poslední celkový cholesterol naměřený u lékaře v mmol/l. Pokud znáte jen rozmezí, uveďte méně než 7, od 7 do 9 včetně, více než 9 nebo „nevím“.',
+    k1f: 'Uveďte, zda máte nebo jste měl/a předepsaný inzulin a zda ho používáte. U těhotenské cukrovky uveďte, zda probíhá právě teď.',
+    k2h: 'U uzlů štítné žlázy upřesněte, zda proběhla operace a zda byla histologie pozitivní, negativní nebo výsledek neznáte. U změněné funkce uveďte, zda byla léčena léky.',
+    asthma: 'Byl v posledních 12 měsících záchvat? Kolik různých léků máte předepsáno a které užíváte?',
+    k2b: 'U pneumotoraxu uveďte počet výskytů a u zápalu plic, zda léčba pokračuje.',
+    k2d: 'Kolikrát jste měl/a zánět močových cest či měchýře během posledních 12 měsíců? U kamenů uveďte počet léčení v posledních 5 letech a zda nyní kameny máte. U zánětu ledvin napište počet léčení a zda léčba skončila. Pokud ledvina chybí, je druhá plně funkční?',
+    k2i: 'U ekzému rozlište místní léčbu a kortikoidy v tabletách nebo injekcích. U znaménka uveďte, zda bylo odstraněno, zda bylo odstranění doporučeno a jak dopadla histologie. U lupénky popište postižení kloubů a způsob podání léčby.',
+    k1g: 'Uveďte i potíže z dřívějších let. Kolikrát jste měl/a bolesti zad během posledních 12 měsíců? U artrózy označte každý kloub a stranu. U dny uveďte datum posledního záchvatu a předepsané léky. U zánětu šlach napište, zda léčba skončila.',
+    surgery: 'U každého zákroku uveďte, zda proběhl v celkové anestezii. U plánovaného zákroku označte, co zatím nevíte.',
+    parallelInsurance: 'Uveďte každou pojišťovnu samostatně a měsíc a rok uzavření.',
+    adult6: 'Bylo ve všech případech jediným důvodem neplacení pojistného? Pokud ne, rozlište pojišťovnu, jednotlivá pojištění, důvody a měsíc a rok ukončení.'
+  };
+  const lifelong = new Set(['k1g','k2e','k2f','k1d','k1a']);
+  const questions = previous.questions.map(q => {
+    const next = {...q};
+    if (details[q.id]) next.prompt += '\n'+details[q.id].trim();
+    if (lifelong.has(q.id)) next.hint = 'Zahrňte celé období od narození do současnosti. '+(q.hint || '');
+    if (/^k[123]/.test(q.id)) next.hint = (next.hint || '')+' Pokud je znáte, připište stadium, rok diagnózy, absolvovaná vyšetření a doporučenou léčbu.';
+    return next;
+  });
+  questions.push({
+    id:'allianzPreassessment',group:'insurance',
+    label:'Posoudilo vám v posledních 3 měsících zdravotní stav oddělení oceňování Allianz před sjednáním pojištění?',
+    prompt:'Uveďte datum posouzení. Ve zdravotním dotazníku vždy popište svůj aktuální stav.'
+  });
+  HealthQuestions.shared={version:'Společný poradenský dotazník · Allianz Allfa 1',questions,previous};
+}

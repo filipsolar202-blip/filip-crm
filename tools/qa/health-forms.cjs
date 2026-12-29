@@ -42,20 +42,28 @@ const root = path.resolve(__dirname,'../..');
     const link = await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
     const client = await ctx.newPage();
     await client.goto(link);
-    if(insurer==='nn'||insurer==='koop'){
+    if(['shared','nn','koop'].includes(insurer)){
       const form=client.locator('#interactive');
       for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) await form.locator('[name="'+name+'"]').fill(value);
       await form.locator('[name="sex"]').selectOption('male');
-      await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':'smoke')+'"]').check();
+      await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':insurer==='shared'?'k1b':'smoke')+'"]').check();
       await form.locator('textarea:visible').fill('Test kladné odpovědi');
+      if(insurer==='shared'){
+        const pressure=form.locator('input[name=bp][value=yes]');
+        await pressure.check();
+        await pressure.locator('xpath=ancestor::fieldset[1]').locator('textarea').fill('Test rozbalené podotázky');
+        const administrative=form.locator('fieldset').filter({has:form.locator('input[name=allianzPreassessment]')});
+        await administrative.locator('input[value=yes]').check();
+        await administrative.locator('textarea').fill('Test administrativního údaje');
+      }
       for(const input of await form.locator('fieldset:visible input[value="no"]').all()){
         if(!await input.locator('..').locator('..').locator('input:checked').count()) await input.check();
       }
-      await form.getByRole('checkbox').check();
-      await form.getByRole('button').click();
+      for(const checkbox of await form.getByRole('checkbox').all()) await checkbox.check();
+      await form.locator('button.primary').click();
     }else{
       await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
-      await client.locator('#upload').getByRole('checkbox').check();
+      for(const checkbox of await client.locator('#upload').getByRole('checkbox').all()) await checkbox.check();
       await client.locator('#upload').getByRole('button',{name:'Předat dotazník poradci'}).click();
     }
     await client.getByText('Děkujeme za vyplnění!').waitFor();
@@ -66,6 +74,13 @@ const root = path.resolve(__dirname,'../..');
       return [r.responses.length,CrmHealthForms.accept(r.id,a,Date.now()),r.responses.length,CrmHealthForms.accept(r.id,{...a,insurer:'wrong'},Date.now()),a.pdf?JSON.stringify(r).includes(a.pdf):!CrmHealthForms.model(findClient(1)).includes('Test kladné odpovědi'),findClient(2).clientForms?.length||0];
     },answer);
     assert.deepEqual(result,[1,true,1,false,false,0]);
+    if(insurer==='shared'){
+      const model=await crm.evaluate(()=>CrmHealthForms.model(findClient(1)));
+      assert.equal((model.match(/<li>/g)||[]).length,2);
+      assert.ok(model.includes('Test rozbalené podotázky'));
+      assert.ok(model.includes('Test kladné odpovědi'));
+      assert.ok(!model.includes('Test administrativního údaje'));
+    }
     await crm.evaluate(id=>CrmForms.openRecord(id),answer.crmFormRequest);
     await crm.getByRole('button',{name:'Doplnit telefonicky'}).click();
     await crm.getByText(/Testovací klient Alfa · Doplnit s klientem/).waitFor();
