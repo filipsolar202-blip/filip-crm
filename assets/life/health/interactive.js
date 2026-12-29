@@ -80,15 +80,19 @@
   if(key==='shared' && !member){
     const add=document.createElement('button');add.type='button';add.textContent='Přidat další pojištěnou osobu';
     primary.before(add);
-    add.onclick=()=>{
+    function addPerson(seed){
       if(frames.length>=6)return;
       const section=document.createElement('section'), heading=document.createElement('h2'), remove=document.createElement('button'), frame=document.createElement('iframe');
-      heading.textContent='Další pojištěná osoba';remove.type='button';remove.textContent='Odebrat tuto osobu';frame.title=heading.textContent;
+      heading.textContent=seed?.name?'Pojištěná osoba · '+seed.name:'Další pojištěná osoba';remove.type='button';remove.textContent='Odebrat tuto osobu';frame.title=heading.textContent;
       frame.style.cssText='width:100%;height:65vh;border:1px solid #bbb';
-      const url=new URL(location.href),hash=new URLSearchParams(url.hash.slice(1));hash.delete('profile');hash.set('member','1');url.hash=hash;
+      const url=new URL(location.href),hash=new URLSearchParams(url.hash.slice(1));hash.delete('members');hash.delete('profile');if(seed)hash.set('profile',JSON.stringify(seed));hash.set('member','1');url.hash=hash;
       frame.src=url.href;frames.push(frame);section.append(heading,remove,frame);add.before(section);add.disabled=frames.length>=6;
       remove.onclick=()=>{if(!confirm('Odebrat tuto osobu a její rozepsané odpovědi?'))return;frames.splice(frames.indexOf(frame),1);section.remove();add.disabled=false;};
-    };
+    }
+    add.onclick=()=>addPerson(null);
+    let members;
+    try{members=JSON.parse(params.get('members')||'[]');}catch{members=[];}
+    if(Array.isArray(members))for(const seed of members.slice(0,6))if(seed && typeof seed==='object')addPerson(seed);
   }
   function collect(){
     if(!form.reportValidity() || !form.elements.truth.checked)return null;

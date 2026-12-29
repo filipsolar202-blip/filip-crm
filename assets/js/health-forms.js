@@ -11,13 +11,18 @@ window.CrmHealthForms = (() => {
   }
   function open(clientId,caseId) {
     crmExtraModal('healthForms','Univerzální zdravotní dotazník',`<p><a id="healthPreview" target="_blank" rel="noopener">Otevřít náhled dotazníku</a></p><label class="field">Klient<select id="healthClient"><option value="">Vyberte klienta</option>${state.clients.map(c=>`<option value="${esc(c.id)}">${esc(clientName(c))}</option>`).join('')}</select></label>
-    <label class="field">Obchodní případ<select id="healthCase"></select></label><label><input id="healthPrefill" type="checkbox" checked> Předvyplnit osobní údaje z CRM</label><p><button class="btn primary" id="healthPrepare">Připravit osobní odkaz</button></p><p role="status" id="healthMessage"></p>`);
+    <label class="field">Obchodní případ<select id="healthCase"></select></label><fieldset id="healthPeople" hidden><legend>Koho zahrnout do zdravotního dotazníku</legend><p id="healthVariant" hidden></p><div id="healthChoices"></div></fieldset><label><input id="healthPrefill" type="checkbox" checked> Předvyplnit osobní údaje z CRM</label><p><button class="btn primary" id="healthPrepare">Připravit osobní odkaz</button></p><p role="status" id="healthMessage"></p>`);
     const client=byId('healthClient'), cases=byId('healthCase'), fill=byId('healthPrefill'), btn=byId('healthPrepare');
     client.value=clientId || '';
-    function seed(c) {
-      if(!c || !fill.checked) return {};
-      const incoming=(c.clientForms||[]).filter(r=>r.formId==='life').flatMap(r=>r.responses||[]).filter(r=>r.data?.adults).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0];
-      const identity=CrmLife.identity(c), adult=(incoming && (!c.lifeInsurance?.updatedAt || incoming.receivedAt>c.lifeInsurance.updatedAt)?incoming.data.adults[0]:c.lifeInsurance?.data?.adults?.[0]) || {};
+    let people=[];
+    function receivedLife(c){
+      const records=(c.clientForms||[]).filter(r=>r.formId==='life');
+      const latest=rows=>rows.flatMap(r=>r.responses||[]).filter(x=>x.data?.adults).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0]?.data;
+      const linked=records.filter(r=>cases.value && String(r.opportunityId)===cases.value);
+      return latest(linked) || latest(records) || c.lifeInsurance?.data;
+    }
+    function ownerProfile(c,adult) {
+      const identity=CrmLife.identity(c);
       const history=(c.clientForms||[]).flatMap(r=>r.responses||[]).filter(r=>r.intake?.person).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)));
       const normalize=v=>String(v||'').trim().toLocaleLowerCase().split(/\s+/).sort().join(' ');
       const known=[identity.name,clientName(c)].map(normalize);
@@ -25,23 +30,55 @@ window.CrmHealthForms = (() => {
       const person= !adult.name || known.includes(normalize(adult.name)) ? adult : {};
       return {name:identity.name||clientName(c),birth:identity.birth||person.birth||prior.birth,sex:identity.sex||person.sex||prior.sex,height:person.height||prior.height,weight:person.weight||prior.weight,doctor:prior.doctor,work:person.job||prior.work,sport:person.sportName||prior.sport,smoker:person.smoker===true};
     }
+    function renderPeople(){
+      const c=findClient(client.value), group=byId('healthPeople'), list=byId('healthChoices'), variant=byId('healthVariant');
+      list.replaceChildren();people=[];group.hidden=!c;
+      if(c){
+        const data=receivedLife(c), chosen=state.opportunities.find(o=>String(o.clientId)===client.value && String(o.id)===cases.value)?.lifeVariant;
+        variant.hidden=!chosen;variant.textContent=chosen?'Vybraná varianta · '+chosen:'';
+        people.push({role:'Klient',profile:ownerProfile(c,data?.adults?.[0]||{})});
+        function append(p,role){
+          const rc=p.nationalId?Life.parseNationalId(p.nationalId):{};
+          people.push({role,profile:{name:p.name,birth:p.birth||rc.birth,sex:p.sex||rc.sex,height:p.height,weight:p.weight,work:p.job,sport:p.sportName,smoker:p.smoker===true}});
+        }
+        if(data){
+          for(const p of Life.active(data).slice(1))append(p,'Partner / partnerka');
+          for(const p of data.children||[])append(p,'Dítě');
+        }
+        for(const [index,entry] of people.entries()){
+          const label=document.createElement('label'),box=document.createElement('input');
+          box.type='checkbox';box.value=index;box.checked=index===0;box.onchange=preview;
+          label.style.display='block';label.append(box,' '+entry.role+' · '+(entry.profile.name||'Jméno neuvedeno'));list.append(label);
+        }
+      }
+      preview();
+    }
+    function profiles(){
+      return [...byId('healthChoices').querySelectorAll('input:checked')].map(box=>fill.checked?people[Number(box.value)].profile:{});
+    }
     function link(c,extra) {
       const url=new URL(base+'dotaznik.html','https://filipsolar202-blip.github.io/filip-crm/');
-      url.hash=new URLSearchParams({insurer:'shared',interactive:'1',scope:'standard',...extra,...(c && fill.checked?{profile:JSON.stringify(seed(c))}:{})});
+      const selected=c?profiles():[];
+      url.hash=new URLSearchParams({insurer:'shared',interactive:'1',scope:'standard',...extra,...(selected.length?{profile:JSON.stringify(selected[0])}:{}),...(selected.length>1?{members:JSON.stringify(selected.slice(1))}:{})});
       return url;
     }
-    function preview(){byId('healthPreview').href=link(findClient(client.value),{preview:'1'}).href;}
+    function preview(){
+      const c=findClient(client.value),a=byId('healthPreview');
+      btn.disabled=!c||!profiles().length;
+      if(c && btn.disabled)a.removeAttribute('href');else a.href=link(c,{preview:'1'}).href;
+    }
     function render(){
       const items=(state.opportunities||[]).filter(o=>String(o.clientId)===client.value);
       cases.replaceChildren(new Option('Založit nový případ životního pojištění',''),...items.map(o=>new Option([o.title||o.product||o.category||'Případ',o.company,o.status].filter(Boolean).join(' · '),o.id)));
       const life=items.filter(o=>o.category==='Život'&&isOpenOpportunity(o));if(life.length===1)cases.value=String(life[0].id);
       if(client.value===String(clientId) && items.some(o=>String(o.id)===String(caseId)))cases.value=String(caseId);
-      cases.disabled=!items.length;btn.disabled=!client.value;preview();
+      cases.disabled=!items.length;renderPeople();
     }
-    client.onchange=render;fill.onchange=preview;render();
+    client.onchange=render;cases.onchange=renderPeople;fill.onchange=preview;render();
     btn.onclick=async ()=>{
       const c=findClient(client.value), insurer='shared',healthScope='standard', opportunityId=cases.value;
-      if(!c)return;
+      if(!c||!profiles().length)return;
+      byId('healthPeople').disabled=true;
       btn.disabled=client.disabled=cases.disabled=fill.disabled=true;
       try {
         const id = crypto.randomUUID(), ticket = await CrmForms.issueTicket(id,'life-health');
@@ -56,7 +93,7 @@ window.CrmHealthForms = (() => {
         if (!persist()) { clientNow.clientForms.pop();if(newCase)state.opportunities.pop(); throw Error('Osobní odkaz se nepodařilo uložit.'); }
         closeModal('healthForms'); renderActiveView(); detail(id);
       } catch (e) { byId('healthMessage').textContent = 'Zkontrolujte připojení schránky dotazníků. '+e.message; }
-      finally { btn.disabled=client.disabled=fill.disabled=false;cases.disabled=cases.options.length<2; }
+      finally { const group=byId('healthPeople');if(group)group.disabled=false;btn.disabled=client.disabled=fill.disabled=false;cases.disabled=cases.options.length<2; }
     };
   }
   function detail(id) {
@@ -124,7 +161,9 @@ window.CrmHealthForms = (() => {
       for(const r of owner?.clientForms||[]){
         if(r.formId!=='life-health')continue;
         for(const response of r.responses||[]){
-          for(const person of response.intake?.additionalPeople||[]){
+          if(!response.intake)continue;
+          const {additionalPeople=[],...first}=response.intake;
+          for(const person of [first,...additionalPeople]){
             const birth=CrmLife.identity(c).birth;
             if(birth && person.person.birth===birth && norm(person.person.name)===norm(clientName(c)) && HealthIntake.valid(person,r))hits.push(person);
           }
