@@ -668,3 +668,7 @@ h1,h2,h3,h4,.detail-title,.client-row b,.portfolio-card b,.contact-value{color:#
   background-image: linear-gradient(to right, color-mix(in srgb, currentColor 24%, white) var(--phase-fill), transparent var(--phase-fill));
 }
 .opp-inline-status[data-phase-fill]:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+button.icon-btn.fund-lock{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}
+button.icon-btn.fund-lock[aria-pressed="true"]{color:#ab1a30;background:#ffeaec;border:1px solid #d65b69}
+button.icon-btn.fund-lock[aria-pressed="true"]:hover{color:#8e1025;background:#ffd8de}
