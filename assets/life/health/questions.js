@@ -650,3 +650,9 @@ window.HealthQuestions = {
     q.id==='birthWeight'?{...q,label:'Vážilo dítě při narození méně než 2 500 g?',prompt:'Uveďte porodní hmotnost, pokud ji znáte.'}:q);
   HealthQuestions.shared={version:'Společný poradenský dotazník · dětská část 1',pediatric:true,questions:[...questions,...pediatric,...HealthQuestions.nn.questions.filter(q=>q.group!=='child1').map(q=>({...q,id:'nnMinor_'+q.id,group:q.group==='insurance'?'insurance':'nnMinor'}))],previous};
 }
+
+{
+  const previous=HealthQuestions.shared;
+  const questions=[...previous.questions,{id:'childOtherHistory',group:'pediatric',label:'Mělo dítě od narození ještě jinou nemoc, potíže nebo zákrok, případně má doporučenou či plánovanou léčbu, kterou jste dosud neuvedli?'}];
+  HealthQuestions.shared={...previous,version:'Společný poradenský dotazník · dětská část 2',questions,previous};
+}

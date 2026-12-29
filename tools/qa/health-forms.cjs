@@ -95,14 +95,20 @@ const root = path.resolve(__dirname,'../..');
           ids(15,'base',{nnMinor_base:{value:'yes'}}).includes('nnMinor_adult1a'),
           ids(17).includes('child3'), ids(17,'full').includes('nnMinor_adult9'),
           !ids(18).includes('child3'), !ids(18).includes('nnMinor_other'),
-          !ids(10,null,{},HealthQuestions.shared.previous.version).includes('child3')
+          !ids(10,null,{},HealthQuestions.shared.previous.previous.version).includes('child3')
         ];
       });
       assert.ok(boundary.every(Boolean));
       await familyPreview.close();
       await picks.getByLabel(/Klient/).check();await picks.getByLabel(/Test Dítě/).uncheck();
+      assert.ok(!decodeURIComponent(await crm.locator('#healthPreview').getAttribute('href')).includes('Test+Dítě'));
+      await picks.getByLabel(/Test Dítě/).check();
       await crm.locator('#healthPrepare').click();
       await crm.locator('#healthRecord.show').waitFor();
+      await crm.getByRole('button',{name:'Připravit e-mail',exact:true}).click();
+      await crm.locator('#clientMailDraft.show').waitFor();
+      assert.ok(await crm.evaluate(()=>clientMailDrafts[0].body.includes(findClient(1).clientForms.at(-1).url) && clientMailDrafts[0].to===findClient(1).email));
+      await crm.evaluate(()=>closeModal('clientMailDraft'));
       await crm.locator('#healthNextDate').fill('2099-01-02');
       await crm.getByRole('button',{name:'Potvrdit skutečné odeslání'}).click();
       assert.ok(await crm.evaluate(()=>findClient(1).clientForms.at(-1).sentDate));
@@ -152,13 +158,26 @@ const root = path.resolve(__dirname,'../..');
       }
       for(const checkbox of await form.getByRole('checkbox').all()) await checkbox.check();
       if(insurer==='shared'){
-        assert.ok(!decodeURIComponent(link).includes('Test Dítě'));
-        const extra=client.frameLocator('iframe').locator('#interactive');
+
+        const extra=client.frameLocator('iframe').first().locator('#interactive');
         for(const [k,v] of Object.entries({name:'Test Partner',birth:'1990-04-04',height:'172',weight:'67'}))assert.equal(await extra.locator('[name="'+k+'"]').inputValue(),v);
         await extra.locator('[name=doctor]').fill('Test lékař');
         await extra.locator('[name=sex]').selectOption('female');
         for(const no of await extra.locator('fieldset input[value=no]:visible').all())await no.check();
         for(const check of await extra.getByRole('checkbox').all())await check.check();
+        const kid=client.frameLocator('iframe').nth(1).locator('#interactive');
+        await kid.locator('[name=weight]').fill('22');
+        await kid.locator('[name=sex]').selectOption('female');
+        await kid.locator('[name=doctor]').fill('Test pediatr');
+        await kid.locator('[name=area_injuries][value=yes]').check();
+        await kid.locator('[name=childInjuryEffects][value=yes]').check();
+        await kid.getByLabel('Druh úrazu, místo na těle a strana, rok a trvalý následek').fill('Test · levé zápěstí, 2025, omezený pohyb');
+        await kid.getByRole('checkbox',{name:'Odborné vyšetření',exact:true}).check();
+        await kid.getByRole('textbox',{name:/Vyšetření za posledních 10 let/}).fill('Test · kontrolní RTG 04/2025');
+        for(const no of await kid.locator('fieldset input[value=no]:visible').all()){
+          if(!await kid.locator('input[name="'+await no.getAttribute('name')+'"]:checked').count())await no.check();
+        }
+        await kid.locator('[name=truth]').check();await kid.locator('[name=consent]').check();
       }
       await form.locator('button.primary').click();
     }else{
@@ -181,7 +200,9 @@ const root = path.resolve(__dirname,'../..');
       const family=await crm.evaluate(()=>CrmHealthForms.familyView(state.clients.find(c=>c.name==='Test Partner')));
       assert.ok(family.includes('Test Partner')&&!family.includes('Test kladné odpovědi'));
       const model=await crm.evaluate(()=>CrmHealthForms.model(findClient(1)));
-      assert.equal((model.match(/<li>/g)||[]).length,2);
+      assert.equal((model.match(/<li>/g)||[]).length,3);
+      assert.ok(model.includes('kontrolní RTG 04/2025'));
+      assert.ok(await crm.evaluate(()=>CrmHealthForms.familyView(state.clients.find(c=>c.name==='Test Dítě')).includes('levé zápěstí')));
       assert.ok(model.includes('Test rozbalené podotázky'));
       assert.ok(model.includes('Test kladné odpovědi'));
       assert.ok(!model.includes('Test administrativního údaje'));

@@ -44,12 +44,17 @@
     prompt.style.whiteSpace='pre-line';prompt.textContent=q.prompt||'Popište obtíže nebo okolnosti, kdy nastaly, průběh léčby a současný stav.';
     details.setAttribute('aria-label','Podrobnosti k odpovědi · '+q.label);details.rows=3;details.maxLength=6000;details.required=true;
     details.oninput=()=>{answers[q.id].detail=details.value;};follow.append(prompt,details);box.append(follow);
+    let history;
+    if(key==='shared' && (/^child1[a-k]$/.test(q.id)||['childInjuryEffects','childOtherHistory','child4'].includes(q.id))){
+      details.remove();prompt.remove();
+      history=HealthChildHistory(follow,q.id,text=>{if(answers[q.id]?.value==='yes')answers[q.id].detail=text;});
+    }
     if (key==='shared' && q.id==='injury') {
       details.remove();
       injuries=HealthInjuries(follow,text=>{if(answers.injury?.value==='yes') answers.injury.detail=text;});
     }
     const section=groups?.byQuestion.get(q.id);
-    blocks.set(q.id,{box,follow,details,section});(section?.body||get('questions')).append(box);
+    blocks.set(q.id,{box,follow,details,section,history});(section?.body||get('questions')).append(box);
   }
   const pediatric=key==='shared' && HealthQuestions.shared.pediatric;
   const declarationText=form.elements.truth.closest('label').querySelector('span');
@@ -59,13 +64,18 @@
   function update(){
     const active=new Set(HealthIntake.questions(key,scope,person(),answers).map(q=>q.id));
     groups?.refresh(active);
-    for(const [id,{box,follow,details,section}] of blocks){
+    for(const [id,{box,follow,details,section,history}] of blocks){
       box.disabled=box.hidden=!active.has(id) || !!section && section.choice!=='yes';
       if(box.hidden){if(id==='injury' && answers[id]?.value==='yes')injuries.reset();delete answers[id];box.querySelectorAll('input[type=radio]').forEach(i=>i.checked=false);details.value='';
         if(active.has(id) && section?.choice==='no')answers[id]={value:'no',detail:'',sectionNegative:true};
       }
       if(!box.hidden && answers[id]?.sectionNegative)delete answers[id];
       details.disabled=follow.hidden=answers[id]?.value!=='yes';
+      if(history){
+        if(follow.hidden && !history.root.disabled)history.reset();
+        history.root.disabled=follow.hidden;
+        if(!follow.hidden)history.collect();
+      }
       if(id==='injury') follow.querySelectorAll('input,select,button').forEach(el=>el.disabled=follow.hidden);
     }
     const eligible=HealthIntake.questions(key,scope,person(),answers);
@@ -73,6 +83,7 @@
     const age=form.elements.age;
     if(pediatric){
       const known=/^\d{1,3}$/.test(age.value),child=known && Number(age.value)<18;
+      form.elements.doctor.closest('label').firstChild.textContent=child?'Dětský praktický lékař – jméno a adresa ordinace včetně PSČ. Pro Generali uveďte lékaře na území ČR. Doplňte měsíc a rok poslední návštěvy. Telefon a e-mail připište, pokud je znáte.':'Praktický lékař – jméno, adresa včetně PSČ, telefon a měsíc a rok poslední návštěvy';
       const work=form.elements.work;
       work.closest('label').hidden=work.disabled=!known||child;
       const sport=form.elements.sport;
