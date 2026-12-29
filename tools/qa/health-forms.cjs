@@ -52,7 +52,7 @@ const root = path.resolve(__dirname,'../..');
         const pressure=form.locator('input[name=bp][value=yes]');
         await pressure.check();
         await pressure.locator('xpath=ancestor::fieldset[1]').locator('textarea').fill('Test rozbalené podotázky');
-        const administrative=form.locator('fieldset').filter({has:form.locator('input[name=allianzPreassessment]')});
+        const administrative=form.locator('fieldset').filter({has:client.locator('input[name=allianzPreassessment]')});
         await administrative.locator('input[value=yes]').check();
         await administrative.locator('textarea').fill('Test administrativního údaje');
       }
