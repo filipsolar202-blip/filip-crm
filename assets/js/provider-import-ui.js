@@ -42,10 +42,12 @@
   function entryName(e){const c=(state.clients||[]).find(c=>same(c.id,e.clientId));return c?clientName(c):e.incoming?.investor||e.incoming?.name||e.incoming?.Investor||e.investor||'Klient není spárovaný';}
   function entryReason(e){return Array.isArray(e.reason)?e.reason.join(' · '):e.reason||'';}
   function decisionControls(batch,e,preview){
-    if(!['pending','auto'].includes(e.status)&&!Object.keys(e.fieldDecisions||{}).length)return '';
+    const editable=e.status==='pending'||e.status==='auto'&&preview&&!batch.duplicateOf;
+    if(!editable&&!Object.keys(e.fieldDecisions||{}).length)return '';
     return `<div class="provider-decisions">${providerImportDecisionGroups(e).map(g=>{
       const done=e.fieldDecisions?.[g.key],planned=e.plannedDecisions?.find(d=>d.key===g.key);
-      const labels={accept:'Správná – převzít',keep:'Nesprávná – nepřevzít',dismiss:'Odstranit z kontroly'};
+      if(!editable&&!done)return '';
+      const labels={accept:e.settlementCandidate||e.dateCandidate?'Přiřadit a převzít rozdíly z výpisu':'Správná – převzít',keep:'Ponechat údaje CRM',dismiss:'Odstranit z kontroly'};
       return `<label style="display:block;margin:10px 0">${h(g.label)} ${done?`<b>${h(labels[done.action])}</b>`:`<select aria-label="Rozhodnutí: ${h(g.label)}" data-batch="${h(batch.id)}" data-entry="${h(e.id)}" data-group="${h(g.key)}" onchange="providerImportDecideGroup(this,${preview})"><option value="">Rozhodnout…</option>${Object.entries(labels).filter(([a])=>a!=='accept'||e.canAccept).map(([a,l])=>`<option value="${a}" ${planned?.action===a?'selected':''}>${l}</option>`).join('')}</select>`}</label>`;
     }).join('')}<small>Nepřevzít ani odstranit z kontroly nemaže investici v CRM. Ocenění se přijímá společně s NAV a datem.</small></div>`;
   }
@@ -64,9 +66,12 @@
   function pages(total){const count=Math.max(1,Math.ceil(total/PAGE));ui.page=Math.max(0,Math.min(ui.page,count-1));return `<div class="provider-pagination"><button class="btn slim" onclick="providerImportPage(-1)" ${ui.page===0?'disabled':''}>← Předchozí</button><span>${total} záznamů · strana ${ui.page+1} / ${count}</span><button class="btn slim" onclick="providerImportPage(1)" ${ui.page===count-1?'disabled':''}>Další →</button></div>`;}
   function renderPreview(){
     const body=modal(`Import ${ui.provider==='avant'?'Avant':'Codya'} · kontrola reportu`),b=ui.draft,entries=b?.entries||[];
-    const pending=entries.filter(e=>e.status==='pending').length,auto=entries.filter(e=>e.status==='auto').length;
+    const pending=entries.filter(e=>e.status==='pending').length,auto=b?.duplicateOf?0:entries.filter(e=>e.status==='auto').length;
+    const readCount=entries.filter(e=>!e.incoming?.missing).length;
+    const reviewed=entries.filter(e=>!e.incoming?.missing&&['kept','dismissed','reviewed','accepted'].includes(e.status)).length;
+    const summary=b?.provider==='avant'?`<p class="note">Výpis obsahuje <b>${readCount}</b> položek, z toho <b>${reviewed}</b> už máš zkontrolovaných. ${entries.length>readCount?`Další pozice evidované jen v CRM (${entries.length-readCount}) zůstanou zachované.`:''}</p>`:'';
     const visible=entries.filter(e=>ui.history||e.status==='pending');const pager=pages(visible.length);
-    body.innerHTML=`<p class="note">${h(ui.fileName)}. Volby u údajů se uloží až potvrzením. Bez vlastní volby se převezmou pouze bezpečné aktualizace. Sporné řádky se uloží k ověření a označí klienta červeně. Chybějící řádek v reportu neznamená smazání investice.</p><div class="provider-report-options"><label for="providerReportDate">Datum exportu / stav reportu<input id="providerReportDate" type="date" value="${h(b?.reportDate||'')}" onchange="providerImportRebuild()"></label><span class="note">Ocenění Avantu používá datum uvedené u každé transakce. U Codyy doplň skutečné datum stavu reportu.</span></div>${ui.parsed?.errors?.length?`<div class="provider-review-notice">${ui.parsed.errors.map(x=>h(typeof x==='string'?x:JSON.stringify(x))).join('<br>')}</div>`:''}<div class="provider-import-summary"><b>${auto} bezpečných aktualizací</b><b class="${pending?'provider-diff-value':''}">${pending} k ověření</b><span>${entries.length-auto-pending} beze změny</span></div><div class="actions"><button id="providerImportCommitButton" class="btn primary" onclick="providerImportConfirm()" ${!b||!b.reportDate||!entries.length||b.errors?.length?'disabled':''}>Převzít bezpečné změny a uložit kontroly</button></div><label><input type="checkbox" ${ui.history?'checked':''} onchange="providerImportHistory(this.checked)"> Zobrazit i bezpečné a vyřešené položky (${entries.length-pending})</label>${pager}<div class="provider-entries">${visible.slice(ui.page*PAGE,(ui.page+1)*PAGE).map(e=>rowHtml(b,e,true)).join('')||'<p>Žádné rozpory k ověření. Ostatní položky lze zobrazit výše.</p>'}</div>${entries.length>PAGE?pager:''}`;
+    body.innerHTML=`<p class="note">${h(ui.fileName)}. Volby u údajů se uloží až potvrzením. Bez vlastní volby se převezmou pouze bezpečné aktualizace. Sporné řádky se uloží k ověření a označí klienta červeně. Chybějící řádek v reportu neznamená smazání investice.</p><div class="provider-report-options"><label for="providerReportDate">Datum exportu / stav reportu<input id="providerReportDate" type="date" value="${h(b?.reportDate||'')}" onchange="providerImportRebuild()"></label><span class="note">Ocenění Avantu používá datum uvedené u každé transakce. U Codyy doplň skutečné datum stavu reportu.</span></div>${ui.parsed?.errors?.length?`<div class="provider-review-notice">${ui.parsed.errors.map(x=>h(typeof x==='string'?x:JSON.stringify(x))).join('<br>')}</div>`:''}${summary}<div class="provider-import-summary"><b>${auto} bezpečných aktualizací</b><b class="${pending?'provider-diff-value':''}">${pending} k ověření</b><span>${entries.length-auto-pending} beze změny</span></div><div class="actions"><button id="providerImportCommitButton" class="btn primary" onclick="providerImportConfirm()" ${!b||!b.reportDate||!entries.length||b.errors?.length?'disabled':''}>Převzít bezpečné změny a uložit kontroly</button></div><label><input type="checkbox" ${ui.history?'checked':''} onchange="providerImportHistory(this.checked)"> Zobrazit i bezpečné a vyřešené položky (${entries.length-pending})</label>${pager}<div class="provider-entries">${visible.slice(ui.page*PAGE,(ui.page+1)*PAGE).map(e=>rowHtml(b,e,true)).join('')||'<p>Žádné rozpory k ověření. Ostatní položky lze zobrazit výše.</p>'}</div>${entries.length>PAGE?pager:''}`;
     openModal('providerImportModal');
   }
   async function providerImportOpenFile(file,provider,area='fki'){
@@ -91,7 +96,7 @@
   }
   function successful(result){if(result===false||result?.ok===false){if(result?.error)alert(result.error);return false;}return true;}
   function providerImportConfirm(){
-    if(!ui.draft)return;try{const result=providerImportCommit(ui.draft,ui.original);if(!successful(result))return;ui.draft=null;renderAll();providerImportOpenReviews();saveToast(result?.duplicate?'Tento report už je zpracovaný. Zobrazuji uložené kontroly.':'Report zpracován. Nesrovnalosti čekají na ověření.');}catch(e){alert(e.message||e);}
+    if(!ui.draft)return;try{const result=providerImportCommit(ui.draft,ui.original);if(!successful(result))return;ui.draft=null;renderAll();providerImportOpenReviews();saveToast(result?.duplicate?'Tento report už je zpracovaný. Zobrazuji uložené kontroly.':providerImportPending().length?'Report zpracován. Zbývají položky k ověření.':'Report zpracován. Všechny položky jsou vyřízené.');}catch(e){alert(e.message||e);}
   }
   function providerImportOpenReviews(clientId='',isin=''){
     Object.assign(ui,{draft:null,clientId,isin,page:0,history:false});renderReviews();openModal('providerImportModal');

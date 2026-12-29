@@ -248,12 +248,97 @@ const fixture = {
     const issued=await build([avant()]);
     assert.equal(issued.entries[0].status,'auto');assert.ok((await commit(issued)).ok);
     assert.equal((await records()).length,1);assert.equal((await records())[0].raw['Datum emise'],'2025-02-01');
+    for(let i=0;i<2;i++){
+      await page.evaluate(()=>state.clients[1].name+=' X');
+      const again=await build([avant()]);
+      assert.equal(again.entries[0].status,'unchanged','settlement alone does not reopen a protected manual price on a later rebuild');
+      assert.ok((await commit(again)).ok);
+    }
+    assert.equal((await records())[0].value,130000);
+    await page.evaluate(()=>state.investmentRecords[0].fkiManualCurrent=135000);
+    assert.equal((await build([avant()])).entries[0].status,'pending','a subsequent manual edit still requires review');
     await reset({investmentRecords:[pendingBuy]});
     const nearDate=await build([avant({'Datum připsání platby/datum podání žádosti o odkup':'2025-01-09'})]);
     assert.equal(nearDate.entries.length,1);assert.ok(nearDate.entries[0].settlementCandidate);
     assert.equal(nearDate.entries[0].status,'pending');
     assert.ok((await commit(nearDate)).ok);assert.ok((await resolve(nearDate.id,nearDate.entries[0].id,'accept')).ok);
     assert.equal((await records()).length,1);
+
+    // A settled withdrawal was entered before the statement supplied the actual dates.
+    const oldWithdrawal=legacy({'Typ transakce':'Odkup','Čistá investice':50000,'Počet vydaných CP':500,
+      'Datum připsání platby':'2025-01-03','Datum emise':'2025-01-03',fkiValuationMode:'statement',fkiManualCurrent:undefined});
+    const cashOut=avant({'Typ transakce':'Odkup','Čistá investice':-50000,'Počet vydaných CP/Počet odkupovaných CP':-500,'Aktuální hodnota investice':-60000});
+    const revalued={...cashOut,'Poslední schválená hodnota do':'2026-10-31','Poslední schválená hodnota CP':125,'Aktuální hodnota investice':-62500};
+    await reset({investmentRecords:[oldWithdrawal]});
+    const firstCheck=await build([cashOut]);
+    assert.equal(firstCheck.entries.length,1,'one candidate, no extra missing position');
+    const firstEntry=firstCheck.entries[0];
+    assert.equal(firstEntry.status,'pending');assert.ok(firstEntry.dateCandidate&&firstEntry.targetKey&&!firstEntry.newPosition);
+    assert.ok(firstEntry.changes.some(c=>c.field==='paymentDate'&&c.before==='2025-01-03'));
+    // Version 1 recorded two explicit decisions, separately for the order and for the missing position.
+    const previousReport={id:'legacy',provider:'avant',area:'fki',schemaVersion:1,entries:[
+      {id:'order',clientId:1,isin:ISIN,incoming:firstEntry.incoming,newPosition:true,canAccept:false,status:'kept'},
+      {id:'position',clientId:1,isin:ISIN,incoming:{missing:true},targetKey:firstEntry.targetKey,status:'kept'}
+    ]};
+    await reset({investmentRecords:[oldWithdrawal],providerImports:[previousReport]});
+    const beforeWithdrawal=await records(),carried=await build([revalued]);
+    assert.equal(carried.entries.length,1);assert.equal(carried.entries[0].status,'kept');
+    assert.equal(carried.entries[0].targetKey.key,beforeWithdrawal[0].key);
+    assert.ok((await commit(carried)).ok);assert.deepEqual(await records(),beforeWithdrawal,'retaining the decision does not rewrite a payout or either date');
+    const november={...revalued,'Poslední schválená hodnota do':'2026-11-30','Poslední schválená hodnota CP':130,'Aktuální hodnota investice':-65000};
+    assert.equal((await build([november])).entries[0].status,'kept');
+    for(const patch of [{'Aktuální hodnota investice':-61000},{'Čistá investice':-51000},{'Počet vydaných CP/Počet odkupovaných CP':-501},{'Emisní kurs Platba/Odkup':101},{Pokyn:'7777'},{'Datum emise/zpětného odkupu':'2025-02-02'}]){
+      assert.equal((await build([{...revalued,...patch}])).entries[0].status,'pending','historic decisions cannot hide a changed basis or corrected valuation');
+    }
+    const doubleOrder=await build([november,{...november,Pokyn:'7788'}]);
+    assert(doubleOrder.entries.every(e=>e.identityConflict&&e.status==='pending'&&!e.canAccept),'two orders cannot claim the same historical withdrawal');
+    await reset({investmentRecords:[oldWithdrawal,{...oldWithdrawal,'Datum emise':'2025-01-05'}],providerImports:[previousReport]});
+    assert.equal((await build([revalued])).entries[0].identityConflict,true);
+    await reset({investmentRecords:[{...oldWithdrawal,Pokyn:'8888'}]});
+    assert.equal((await build([revalued])).entries[0].targetKey,null,'a conflicting order number cannot be linked by amount or quantity');
+    await reset({investmentRecords:[oldWithdrawal],providerImports:[{...previousReport,entries:previousReport.entries.slice(0,1)}]});
+    assert.equal((await build([revalued])).entries[0].status,'pending','both sides must have been reviewed');
+    // Reopening the exact same workbook can resolve the remaining review without reapplying any other records.
+    await reset({investmentRecords:[oldWithdrawal]});
+    const reopened=await build([cashOut]);assert.ok((await commit(reopened)).ok);
+    const staleReview=await build([cashOut]);assert.ok(staleReview.duplicateOf);
+    await openWorkbook([cashOut]);await page.locator('[data-group="dates"]').selectOption('keep');
+    await page.locator('#providerImportCommitButton').click();
+    assert.equal(await page.evaluate(()=>providerImportPending().length),0);
+    assert.equal((await commit(staleReview)).ok,false,'a stale review cannot replace a newer decision');
+    assert.deepEqual(await records(),beforeWithdrawal);
+    await page.reload();assert.equal((await build([revalued])).entries[0].status,'kept');
+
+    // When the CRM withdrawal uses a newer fund NAV, compare against that same quote.
+    await reset({investmentRecords:[{...oldWithdrawal,'Datum připsání platby':'2025-01-10','Datum emise':'2025-02-01',
+      providerValuation:{current:-60000,nav:120,date:'2026-09-30',redemptionValue:50000,provider:'avant'}}],
+      fundValues:{['isin|'+ISIN.toLowerCase()]:{nav:125,date:'2026-10-31'}}});
+    const quotedWithdrawal=await build([revalued]);
+    assert.deepEqual(quotedWithdrawal.entries[0].changes,[],'the old provider NAV must not be mixed with a newer value and date');
+
+    await reset();
+    const skipped=await build([avant()]);assert.ok((await commit(skipped)).ok);
+    assert.ok((await resolve(skipped.id,skipped.entries[0].id,'dismiss')).ok);
+    const priceOnly=avant({'Poslední schválená hodnota do':'2026-10-31','Poslední schválená hodnota CP':125,'Aktuální hodnota investice':125000});
+    assert.equal((await build([priceOnly])).entries[0].status,'dismissed');
+    await page.evaluate(r=>state.investmentRecords.push(r),legacy({Pokyn:'8888'}));
+    assert.equal((await build([priceOnly])).entries[0].status,'pending','a new candidate invalidates an old skip');
+
+    // Exactly the unused portion of one unit at issue is not a second payment.
+    const wholeUnits=legacy({'Čistá investice':100001,'Počet vydaných CP':50000,'Upisovací hodnota':2,
+      'Poslední schválená hodnota CP':2,'Poslední schválená hodnota do':'2026-09-30',fkiManualCurrent:100001});
+    const wholeRow=avant({'Čistá investice':100001,'Počet vydaných CP/Počet odkupovaných CP':50000,
+      'Emisní kurs Platba/Odkup':2,'Poslední schválená hodnota CP':2,'Aktuální hodnota investice':100000});
+    await reset({investmentRecords:[wholeUnits]});
+    const remainderPlan=await build([wholeRow]);
+    assert.equal(remainderPlan.entries[0].status,'auto');assert.deepEqual(remainderPlan.entries[0].autoFields,[]);
+    assert.ok((await commit(remainderPlan)).ok);
+    const linkedWhole=await records();
+    assert.equal(linkedWhole.length,1);assert.equal(linkedWhole[0].value,100001);
+    assert.equal(linkedWhole[0].raw.providerValuation,undefined);assert.ok(linkedWhole[0].raw._providerTransactionKey);
+    for(const patch of [{'Aktuální hodnota investice':100000.5},{'Poslední schválená hodnota CP':2.01},{'Aktuální hodnota investice':0}]){
+      assert.equal((await build([{...wholeRow,...patch}])).entries[0].status,'pending','a small unexplained difference must not be ignored');
+    }
     await reset();
     const complicated=await build([avant({Pokyn:'5001','Typ transakce':'Konverze'}),avant({Pokyn:'5002','Typ transakce':'Převod'}),avant({Pokyn:'5003',Měna:'EUR'})]);
     assert(complicated.entries.filter(e=>!e.incoming.missing).every(e=>e.status==='pending'&&!e.canAccept),'conversion, transfer and foreign currency need explicit manual reconciliation');

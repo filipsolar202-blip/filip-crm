@@ -147,7 +147,58 @@
       (!order||order===row.orderId) && (!record._providerTransactionKey||record._providerTransactionKey===row.key);
   }
   function sameMovement(a,b){
-    return !!a.key && a.key===b.key && ['transactionType','isin','orderId','contractRef','paymentDate','emissionDate','amount','units','issueNav','currency','entryFee'].every(k=>a[k]===b[k]);
+    return !!a.key && a.key===b.key && ['transactionType','isin','orderId','contractRef','paymentDate','emissionDate','amount','units','issueNav','currency','entryFee','securityType'].every(k=>a[k]===b[k]);
+  }
+  // A dated cash entry and a settled order may have different dates. This
+  // fallback only locates a candidate. It never authorizes a change of dates.
+  function settledCandidate(record,row){
+    if(record._providerTransactionKey||record._providerSource?.key||!['Platba','Odkup'].includes(row.transactionType))return false;
+    const base=recordBasis(record),order=s(record.Pokyn||record.orderId),contract=s(record.Spis||record.contractRef);
+    if(order||contract&&(!row.contractRef||identifier(contract)!==row.contractRef))return false;
+    return !!row.amount&&!!row.units&&row.issueNav>0&&base.transactionType===row.transactionType&&
+      near(base.amount,row.amount)&&near(base.units,row.units,.000001)&&near(base.issueNav,row.issueNav,.000001);
+  }
+  function routineRevaluation(previous,row){
+    if(previous.errors?.length||!sameMovement(previous,row))return false;
+    if(['valuationDate','nav','current'].every(k=>previous[k]===row[k]))return true;
+    return row.valuationDate>previous.valuationDate&&row.nav>0&&!!row.current&&!!row.units&&near(row.current,row.units*row.nav,.01);
+  }
+  function wholeUnitRemainder(entry,record){
+    const r=entry.incoming,change=entry.changes[0];
+    if(r.transactionType!=='Platba'||!r.emissionDate||!manual(record,'record')||
+        entry.changes.length!==1||change.field!=='current'||!near(change.before,r.amount))return false;
+    // At issue, the manually recorded deposit may include the small unused
+    // balance after purchasing the maximum possible number of whole units.
+    return r.nav>0&&r.nav===r.issueNav&&r.units>0&&Number.isSafeInteger(r.units)&&
+      Math.floor(r.amount/r.issueNav)===r.units&&near(r.current,r.units*r.nav)&&
+      r.amount>r.current&&r.amount-r.current<r.issueNav&&r.amount-r.current<=2;
+  }
+  const retained = e => e && ['kept','dismissed'].includes(e.status);
+  function retainDecision(entry,prior,reason){
+    entry.status=prior.status;entry.resolvedAt=prior.resolvedAt;entry.reason=reason;
+    if(prior.inputFingerprint===entry.inputFingerprint&&prior.fieldDecisions)entry.fieldDecisions=copy(prior.fieldDecisions);
+  }
+  function priorPositionKeys(batch,entry){
+    const keys=(batch.entries||[]).filter(e=>same(e.clientId,entry.clientId)&&e.isin===entry.isin&&e.targetKey?.kind==='record').map(e=>e.targetKey.key);
+    return [...new Set(keys)].sort();
+  }
+  // Earlier ledgers recorded an unmatched movement and a missing CRM record
+  // separately. Require both confirmations from the same statement.
+  function reviewedMovement(entry,prior,previousBatch){
+    if(!retained(prior)||!routineRevaluation(prior.incoming,entry.incoming)||prior.identityConflict)return false;
+    if(entry.dateCandidate||entry.settlementCandidate){
+      if(prior.targetKey)return !!prior.dateCandidate===!!entry.dateCandidate&&!!prior.settlementCandidate===!!entry.settlementCandidate&&
+        prior.targetKey.key===entry.targetKey.key&&prior.targetHash===entry.targetHash;
+      if(!entry.dateCandidate)return false;
+      if(!prior.newPosition||prior.canAccept)return false;
+      const missing=previousBatch.entries.filter(e=>e.incoming?.missing&&same(e.clientId,entry.clientId)&&e.isin===entry.isin&&e.targetKey?.key===entry.targetKey.key);
+      return missing.length===1&&retained(missing[0]);
+    }
+    if(!entry.newPosition||!prior.newPosition||prior.targetKey||prior.canAccept!==entry.canAccept)return false;
+    // A previous decision to skip a transaction is not consent to create it,
+    // or to associate it with a different holding that appeared since then.
+    if(prior.positionSignature)return prior.positionSignature===entry.positionSignature;
+    return hash(priorPositionKeys(previousBatch,entry))===entry.positionSignature;
   }
   function targetFor(record,kind='record') {return {kind,key:kind==='record'?rawRecordKey(record):s(record.id)};}
   function findTarget(source,target) {
@@ -157,6 +208,9 @@
     return found.length===1?found[0]:null;
   }
   function signature(source) {return hash({clients:source.clients||[],records:source.investmentRecords||[],snapshots:source.investmentSnapshots||[],fundValues:source.fundValues||{},opportunities:source.opportunities||[],deals:source.deals||[],contracts:source.contracts||[]});}
+  function reviewSignature(source){
+    return hash((source.providerImports||[]).map(b=>[b.id,b.updatedAt,(b.entries||[]).map(e=>[e.id,e.status,e.updatedAt,e.fieldDecisions])]));
+  }
   const LABELS={transactionType:'Typ transakce',amount:'Čistá investice',units:'Počet CP',issueNav:'Upisovací hodnota CP',paymentDate:'Datum platby / žádosti',emissionDate:'Datum emise / odkupu',current:'Aktuální hodnota',nav:'Aktuální hodnota CP',valuationDate:'Datum ocenění'};
   const firstNumber = (...values) => values.map(number).find(v=>v!==null) ?? null;
   function valuationOf(record,kind,source) {
@@ -167,7 +221,9 @@
     }
     if(kind==='record'&&source&&typeof invValuation==='function'){
       const valuation=invValuation(record,source),quote=typeof invNavQuote==='function'?invNavQuote(record,source):null;
-      return {current:valuation.value,nav:valuation.kind==='nav'&&quote?number(quote.nav):firstNumber(record.providerValuation?.nav,record['Poslední schválená hodnota CP']),valuationDate:date(valuation.date)};
+      const withdrawalQuote=valuation.kind==='withdrawal'&&quote?.nav>0&&quote.date===valuation.date&&
+        near(valuation.value,recordBasis(record).units*quote.nav);
+      return {current:valuation.value,nav:(valuation.kind==='nav'||withdrawalQuote)&&quote?number(quote.nav):firstNumber(record.providerValuation?.nav,record['Poslední schválená hodnota CP']),valuationDate:date(valuation.date)};
     }
     if(kind==='record'&&source&&typeof providerStorageCurrentValue==='function')current=providerStorageCurrentValue(record,source);
     return {current,nav:firstNumber(record.providerValuation?.nav,record['Poslední schválená hodnota CP']),valuationDate:date(record.providerValuation?.date||record.codyaImportDate||record['Poslední schválená hodnota do']||record.date)};
@@ -204,6 +260,11 @@
     if(!entry.changes.length){entry.status='auto';entry.reason='Ověřená transakce; doplní se pouze vazba na výpis.';return;}
     if(row.current===0){entry.reason='Nulová aktuální hodnota existující pozice vyžaduje potvrzení.';return;}
     if(entry.changes.some(x=>['amount','units','issueNav','paymentDate','emissionDate'].includes(x.field))){entry.reason='Liší se vklad, CP nebo data transakce. Nejprve ověř změnu.';return;}
+    if(provider==='avant'&&wholeUnitRemainder(entry,record)){
+      entry.status=sameSourceRecord(record,row)?'unchanged':'auto';entry.autoFields=[];
+      entry.reason='Platba i emise souhlasí. Rozdíl odpovídá zůstatku po nákupu celých CP. Ruční ocenění v CRM zůstává beze změny.';
+      return;
+    }
     if(manual(record,kind)){entry.reason='V CRM je ručně upravené ocenění nebo výnos; výpis je automaticky nepřepíše.';return;}
     const latest=newestValuationDate(source,record,kind);
     if(latest&&row.valuationDate<latest){entry.reason='Výpis má starší datum ocenění než CRM.';return;}
@@ -215,7 +276,8 @@
     entry.status='auto';entry.reason='Jednoznačná shoda a novější ocenění při stejném základu investice.';
   }
   function providerImportBuildPlan(source,parsed) {
-    const stamp=timestamp(),batch={id:uuid(),schemaVersion:3,provider:parsed.provider,area:parsed.area,fileName:parsed.fileName,reportDate:parsed.reportDate,createdAt:stamp,updatedAt:stamp,fingerprint:'',entries:[],errors:[...(parsed.errors||[])],warnings:[...(parsed.warnings||[])],sourceSignature:signature(source)};
+    const stamp=timestamp(),batch={id:uuid(),schemaVersion:parsed.provider==='avant'?4:3,provider:parsed.provider,area:parsed.area,fileName:parsed.fileName,reportDate:parsed.reportDate,createdAt:stamp,updatedAt:stamp,fingerprint:'',entries:[],errors:[...(parsed.errors||[])],warnings:[...(parsed.warnings||[])],sourceSignature:signature(source)};
+    batch.reviewSignature=reviewSignature(source);
     const normalizedRows=(parsed.rows||[]).map(row=>{const x=copy(row);delete x.rowNumber;return x;}).sort((a,b)=>canonical(a).localeCompare(canonical(b)));
     batch.fingerprint=parsed.provider+':'+hash({area:parsed.area,reportDate:parsed.provider==='codya'?parsed.reportDate:'',rows:normalizedRows});
     const previous=(source.providerImports||[]).find(b=>b.fingerprint===batch.fingerprint) ||
@@ -224,9 +286,10 @@
         const prior=(b.entries||[]).filter(e=>e.incoming&&!e.incoming.missing).map(e=>canonical(sourceComparable(e.incoming))).sort();
         return prior.length===normalizedRows.length && canonical(prior)===canonical(normalizedRows.map(r=>canonical(sourceComparable(r))).sort());
       }));
-    if(previous){batch.id=previous.id;batch.createdAt=previous.createdAt;batch.replacesBatchId=previous.id;if(previous.schemaVersion===3&&previous.appliedStateSignature===batch.sourceSignature){batch.duplicateOf=previous.id;batch.entries=copy(previous.entries||[]);return batch;}}
-    const history=(source.providerImports||[]).filter(b=>b.provider===parsed.provider && b.area===parsed.area)
-      .flatMap(b=>b.entries||[]).reverse();
+    if(previous){batch.id=previous.id;batch.createdAt=previous.createdAt;batch.replacesBatchId=previous.id;if(previous.schemaVersion===batch.schemaVersion&&previous.appliedStateSignature===batch.sourceSignature){batch.duplicateOf=previous.id;batch.entries=copy(previous.entries||[]);return batch;}}
+    const batches=(source.providerImports||[]).filter(b=>b.provider===parsed.provider && b.area===parsed.area);
+    const history=batches.flatMap(b=>b.entries||[]).reverse(),batchFor=new Map();
+    for(const b of batches)for(const e of b.entries||[])batchFor.set(e,b);
     const addressed=new Set(),strongClients=new Set();
     for(const row of parsed.rows||[]){
       const entry=newEntry(row);batch.entries.push(entry);
@@ -241,6 +304,11 @@
           const candidates=fundRows.filter(r=>awaitingPurchase(r,row)&&Math.abs(Date.parse(recordBasis(r).paymentDate)-Date.parse(row.paymentDate))<=86400000);
           matches.push(...candidates);
         }
+        if(!matches.length&&!row.errors.length){
+          const candidates=fundRows.filter(r=>settledCandidate(r,row));
+          if(candidates.length===1)entry.dateCandidate=true;
+          matches.push(...candidates);
+        }
         fundRows.forEach(r=>{if(matches.includes(r))addressed.add(rawRecordKey(r));});
         if(row.errors?.length){entry.reason=row.errors.join(' ');continue;}
         if(batch.errors.length){entry.reason=batch.errors.join(' ');continue;}
@@ -249,6 +317,11 @@
         if(matches.length===1){
           const record=matches[0];
           finishExisting(entry,record,'record',source,'avant');
+          if(entry.dateCandidate){
+            entry.status='pending';
+            entry.reason='V CRM je stejný pohyb podle klienta, ISIN, částky, počtu CP a kurzu. Liší se data. Ověř přiřazení ke stávajícímu záznamu.';
+            continue;
+          }
           if(awaitingPurchase(record,row)){
             if(recordBasis(record).paymentDate!==row.paymentDate){
               entry.settlementCandidate=true;entry.status='pending';entry.reason='Nalezen čekající nákup stejného klienta, ISIN a částky. Datum platby se liší o den; ověř přiřazení a údaje.';continue;
@@ -262,7 +335,8 @@
           }
           continue;
         }
-        const otherSameFund=owned.filter(r=>recordIsin(r)===row.isin);
+        const otherSameFund=fundRows;
+        entry.positionSignature=hash(otherSameFund.map(rawRecordKey).sort());
         const ambiguous=otherSameFund.some(r=>{const basis=recordBasis(r),order=identifier(r.Pokyn||r._providerSource?.orderId),contract=identifier(r.Spis||r._providerSource?.contractRef);return !order||order===row.orderId||basis.paymentDate===row.paymentDate||contract&&row.contractRef===contract;});
         entry.canAccept=!!row.key&&!ambiguous&&(row.transactionType!=='Odkup'||otherSameFund.length>0);
         entry.newPosition=true;entry.reason=otherSameFund.length?'Nový nebo nespárovaný pokyn u existujícího fondu. Potvrď pouze pokud jde o samostatnou novou transakci.':'Ve výpisu je nová pozice. Vytvoří se pouze po tvém potvrzení.';
@@ -291,10 +365,12 @@
     if(parsed.provider==='codya'&&parsed.area==='investice')(source.investmentSnapshots||[]).filter(belongsToProvider).forEach(record=>{if(batch.entries.some(e=>e.targetKey?.kind==='snapshot'&&same(e.targetKey.key,record.id)))return;const entry=newEntry({key:'missing-snapshot:'+record.id,missing:true,isin:recordIsin(record),fund:s(record.product),errors:[]});entry.clientId=(source.clients||[]).some(c=>same(c.id,record.clientId))?record.clientId:null;entry.targetKey=targetFor(record,'snapshot');entry.targetHash=hash(record);entry.contextHash=contextHash(source,entry.clientId,entry.isin,record);entry.reason='Pozice vedená v CRM v tomto výpisu chybí. Zůstává beze změny.';batch.entries.push(entry);});
     const targetCounts=new Map();batch.entries.filter(e=>e.targetKey&&!e.incoming.missing).forEach(e=>{const key=canonical(e.targetKey);targetCounts.set(key,(targetCounts.get(key)||0)+1);});
     batch.entries.forEach(entry=>{
-      if(entry.targetKey&&!entry.incoming.missing&&targetCounts.get(canonical(entry.targetKey))>1){entry.status='pending';entry.canAccept=false;entry.reason='Více řádků výpisu míří na stejnou pozici CRM. Nejprve ověř jednotlivé pokyny.';}
+      if(entry.targetKey&&!entry.incoming.missing&&targetCounts.get(canonical(entry.targetKey))>1){entry.status='pending';entry.identityConflict=true;entry.canAccept=false;entry.reason='Více řádků výpisu míří na stejnou pozici CRM. Nejprve ověř jednotlivé pokyny.';}
       entry.inputFingerprint=hash({provider:batch.provider,clientId:entry.clientId,incoming:sourceComparable(entry.incoming)});
-      const old=history.find(e=>e.inputFingerprint===entry.inputFingerprint&&(['kept','accepted','dismissed','reviewed'].includes(e.status)||e.status==='pending'&&Object.keys(e.fieldDecisions||{}).length>0)&&e.targetHash===entry.targetHash&&e.contextHash===entry.contextHash);
-      if(parsed.provider==='avant' && !entry.incoming.errors?.length && !entry.identityConflict && !batch.errors.length && entry.clientId!=null){
+      if(entry.identityConflict||entry.incoming.errors?.length||batch.errors.length||entry.clientId==null)return;
+      const old=history.find(e=>e.inputFingerprint===entry.inputFingerprint&&(['kept','accepted','dismissed','reviewed'].includes(e.status)||e.status==='pending'&&Object.keys(e.fieldDecisions||{}).length>0)&&e.targetHash===entry.targetHash&&e.contextHash===entry.contextHash&&!e.identityConflict&&
+        (!entry.newPosition||e.newPosition&&entry.canAccept===e.canAccept&&e.positionSignature===entry.positionSignature));
+      if(parsed.provider==='avant'){
         const row=entry.incoming;
         if(row.missing && entry.targetKey){
           const last=history.find(e=>same(e.clientId,entry.clientId) && canonical(e.targetKey)===canonical(entry.targetKey));
@@ -303,8 +379,20 @@
             entry.reason='Stejná pozice ve výpisu nadále chybí. Dřívější potvrzení zůstává v platnosti.';return;
           }
         }
-        const prior=history.find(e=>same(e.clientId,entry.clientId) && e.incoming?.key===row.key && row.key);
-        const kept=prior && ['kept','dismissed'].includes(prior.status);
+        const prior=history.find(e=>same(e.clientId,entry.clientId) && e.incoming?.key===row.key && row.key &&
+          !(batchFor.get(e)===previous&&previous?.schemaVersion<4&&e.status==='pending'&&!Object.keys(e.fieldDecisions||{}).length));
+        if((entry.dateCandidate||entry.settlementCandidate||entry.newPosition)&&reviewedMovement(entry,prior,batchFor.get(prior))){
+          retainDecision(entry,prior,entry.targetKey?
+            'Spárováno se stávajícím pohybem. Podle předchozí kontroly zůstávají data a hodnoty v CRM beze změny.':
+            'Tento pokyn už byl zkontrolován. Původní rozhodnutí platí, další pozice se nevytvoří.');
+          return;
+        }
+        if(entry.status==='pending'&&(prior?.issuePreserved||prior?.status==='auto'&&prior.autoFields?.includes('emissionDate'))&&
+            prior.targetKey?.key===entry.targetKey?.key&&prior.targetHash===entry.targetHash&&prior.inputFingerprint===entry.inputFingerprint&&
+            entry.changes.every(c=>['current','nav','valuationDate'].includes(c.field))){
+          entry.issuePreserved=true;entry.status='unchanged';entry.reason='Emise už je doplněna. Původní ocenění v CRM zůstává zachováno.';return;
+        }
+        const kept=retained(prior);
         if(kept && sameMovement(prior.incoming,row) && !entry.targetKey && !prior.targetKey && !entry.canAccept &&
             ['Převod','Konverze'].includes(row.transactionType)){
           entry.status=prior.status;entry.resolvedAt=prior.resolvedAt;
@@ -316,7 +404,7 @@
           entry.status='unchanged';entry.reason='Pohyb je známý a CRM má novější ocenění.';return;
         }
       }
-      if(old&&!entry.identityConflict&&(old.status!=='accepted'||entry.status==='unchanged')){entry.status=old.status;entry.reason=old.status==='pending'?entry.reason+' Již provedená rozhodnutí jsou zachována.':'Stejné údaje u nezměněné pozice již byly zkontrolovány. Rozhodnutí je zachováno v historii.';entry.resolvedAt=old.resolvedAt;entry.fieldDecisions=copy(old.fieldDecisions||{});}
+      if(old&&(old.status!=='accepted'||entry.status==='unchanged')){entry.status=old.status;entry.reason=old.status==='pending'?entry.reason+' Již provedená rozhodnutí jsou zachována.':'Stejné údaje u nezměněné pozice již byly zkontrolovány. Rozhodnutí je zachováno v historii.';entry.resolvedAt=old.resolvedAt;entry.fieldDecisions=copy(old.fieldDecisions||{});}
     });
     return batch;
   }
@@ -376,22 +464,55 @@
   function providerImportCommit(batch,original=null) {
     if(!batch||!Array.isArray(batch.entries))return {ok:false,error:'Chybí platný náhled importu.'};
     if(batch.errors?.length)return {ok:false,error:batch.errors.join(' ')};
-    if(signature(state)!==batch.sourceSignature)return {ok:false,error:'CRM se během náhledu změnilo. Načti výpis znovu před potvrzením.'};
+    if(signature(state)!==batch.sourceSignature||reviewSignature(state)!==batch.reviewSignature)return {ok:false,error:'CRM se během náhledu změnilo. Načti výpis znovu před potvrzením.'};
     const existing=(state.providerImports||[]).find(b=>b.fingerprint===batch.fingerprint||same(b.id,batch.replacesBatchId));
     const originals=[...(existing?.originalFiles||[])];
     const addOriginal=original && !originals.some(f=>f.dataUrl===original.dataUrl);
     if(addOriginal)originals.push(original);
     if(batch.duplicateOf&&existing&&existing.appliedStateSignature===signature(state)){
       const result={ok:true,batchId:existing.id,applied:0,duplicate:true};
-      return addOriginal?atomic(()=>{existing.originalFiles=originals;return result;}):result;
+      const planned=batch.entries.filter(e=>e.status==='pending'&&e.plannedDecisions?.length);
+      if(!planned.length&&!addOriginal)return result;
+      return atomic(()=>{
+        if(addOriginal)existing.originalFiles=originals;
+        for(const e of planned){
+          const target=existing.entries.find(x=>x.id===e.id&&x.status==='pending');
+          if(!target)throw new Error('Kontrola se změnila. Načti výpis znovu.');
+          for(const d of e.plannedDecisions)result.applied+=decide(target,existing,d.action,d.fields);
+        }
+        existing.updatedAt=timestamp();existing.appliedStateSignature=signature(state);
+        return {...result,duplicate:!planned.length};
+      });
     }
     if(existing&&!same(existing.id,batch.replacesBatchId))return {ok:false,error:'Výpis již byl uložen. Načti náhled znovu.'};
-    return atomic(()=>{const saved=copy(batch);if(originals.length)saved.originalFiles=originals;let applied=0;for(const entry of saved.entries){if(entry.plannedDecisions?.length){for(const d of entry.plannedDecisions)applied+=decide(entry,saved,d.action,d.fields);delete entry.plannedDecisions;}else if(entry.status==='auto'){applyEntry(entry,saved,entry.autoFields);applied++;}}saved.updatedAt=timestamp();saved.appliedStateSignature=signature(state);delete saved.sourceSignature;delete saved.duplicateOf;state.providerImports=state.providerImports||[];const index=state.providerImports.findIndex(b=>same(b.id,saved.id));if(index>=0)state.providerImports[index]=saved;else state.providerImports.push(saved);return {ok:true,batchId:saved.id,applied,duplicate:false};});
+    return atomic(()=>{
+      const saved=copy(batch);
+      if(originals.length)saved.originalFiles=originals;
+      let applied=0;
+      for(const entry of saved.entries){
+        if(entry.plannedDecisions?.length){
+          for(const d of entry.plannedDecisions)applied+=decide(entry,saved,d.action,d.fields);
+          delete entry.plannedDecisions;
+        }else if(entry.status==='auto'){
+          applyEntry(entry,saved,entry.autoFields);applied++;
+        }
+      }
+      saved.updatedAt=timestamp();saved.appliedStateSignature=signature(state);
+      delete saved.sourceSignature;delete saved.reviewSignature;delete saved.duplicateOf;
+      state.providerImports=state.providerImports||[];
+      const index=state.providerImports.findIndex(b=>same(b.id,saved.id));
+      if(index>=0)state.providerImports[index]=saved;else state.providerImports.push(saved);
+      return {ok:true,batchId:saved.id,applied,duplicate:false};
+    });
   }
   function providerImportDecisionGroups(entry) {
-    if(entry.settlementCandidate)return [{key:'settlement',label:'Přiřadit výpis k čekajícímu nákupu',fields:entry.changes.map(c=>c.field)}];
-    if(entry.newPosition||!entry.changes?.length)return [{key:'entry',label:'Celá položka',fields:[]}];
     const groups=[],valuation=['current','nav','valuationDate'];
+    if(entry.settlementCandidate||entry.dateCandidate){
+      const fields=entry.changes.map(c=>c.field);
+      if(fields.some(f=>valuation.includes(f)))for(const f of valuation)if(!fields.includes(f)&&!empty(entry.incoming[f]))fields.push(f);
+      return [{key:entry.settlementCandidate?'settlement':'dates',label:entry.settlementCandidate?'Přiřadit výpis k čekajícímu nákupu':'Přiřadit ke stávající transakci',fields}];
+    }
+    if(entry.newPosition||!entry.changes?.length)return [{key:'entry',label:'Celá položka',fields:[]}];
     for(const c of entry.changes){
       const key=valuation.includes(c.field)?'valuation':c.field;
       if(groups.some(g=>g.key===key))continue;
