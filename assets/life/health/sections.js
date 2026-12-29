@@ -3,15 +3,23 @@ window.HealthSections = function(root,questions,update){
   const byQuestion=new Map(), sections=[];
   for(const [id,title,summary,ids] of HealthSections.groups){
     const box=document.createElement('fieldset'),legend=document.createElement('legend'),prompt=document.createElement('p'),body=document.createElement('div');
-    legend.textContent=title;prompt.textContent=summary;box.append(legend,prompt);
+    box.className='health-area';
+    legend.textContent=title;prompt.textContent=summary;box.append(legend);
+    const line=document.createElement('div'),state=document.createElement('span');
+    line.className='area-line';state.className='area-state';
+    for(const [style,text] of [['pending','K vyplnění'],['complete','Vyplněno']]){
+      const label=document.createElement('span');label.className=style;label.textContent=text;state.append(label);
+    }
+    line.append(prompt);box.append(line);
     const scope=document.createElement('details'),caption=document.createElement('summary'),list=document.createElement('ul');
     caption.textContent='Co do této oblasti patří';scope.append(caption,list);box.append(scope);
     const section={box,prompt,summary,scope,list,body,choice:'',active:[],radios:[]};
     for(const [value,text] of [['no','Ne'],['yes','Ano']]){
       const label=document.createElement('label'),radio=document.createElement('input');
       radio.type='radio';radio.name='area_'+id;radio.value=value;radio.required=true;
-      radio.onchange=()=>{section.choice=value;update();};label.append(radio,' '+text);box.append(label);section.radios.push(radio);
+      radio.onchange=()=>{section.choice=value;update();};label.append(radio,' '+text.toUpperCase());line.append(label);section.radios.push(radio);
     }
+    line.append(state);
     for(const key of ids.split(' '))byQuestion.set(key,section);
     box.append(body);root.append(box);sections.push(section);
   }

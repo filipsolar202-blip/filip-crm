@@ -63,25 +63,7 @@
       blocks.set(q.id,{box,follow,details,section,history});(smoking?get('habitsStart'):section?.body||get('questions')).append(box);
       if(smoking)get('habitsStart').prepend(box);
     }
-    if(groups){
-      const panels=[...get('questions').querySelectorAll(':scope > fieldset')];
-      for(const box of panels){
-        const habits=box.querySelector('[name=area_habits]');
-        if(habits){get('habitsStart').append(box);continue;}
-        const panel=document.createElement('details'),heading=document.createElement('summary'),progress=document.createElement('small');
-        heading.append(box.querySelector('legend').textContent,progress);panel.append(heading);box.before(panel);panel.append(box);
-        panel.className='health-panel';
-        function refreshPanel(){
-          panel.hidden=box.hidden;
-          const pending=[...box.elements].filter(el=>el.willValidate && !el.validity.valid);
-          progress.textContent=pending.length?'K vyplnění':'Vyplněno';
-        }
-        new MutationObserver(refreshPanel).observe(box,{attributes:true,subtree:true,attributeFilter:['disabled','hidden']});
-        form.addEventListener('input',refreshPanel);
-        refreshPanel();
-      }
-      form.addEventListener('invalid',e=>{const panel=e.target.closest('.health-panel');if(panel)panel.open=true;},true);
-    }
+    if(groups)get('habitsStart').append(groups.byQuestion.get('alcohol').box);
     const pediatric=key==='shared' && HealthQuestions.shared.pediatric;
     const declarationText=form.elements.truth.closest('label').querySelector('span');
     const adultDeclaration=declarationText.textContent;
@@ -109,7 +91,7 @@
       const age=form.elements.age;
       if(pediatric){
         const known=/^\d{1,3}$/.test(age.value),child=known && Number(age.value)<18;
-        form.elements.doctor.closest('label').firstChild.textContent=child?'Jméno dětského praktického lékaře':'Jméno praktického lékaře';
+        form.elements.doctor.closest('label').firstChild.textContent='Jméno lékaře';
         const work=form.elements.work;
         work.closest('label').hidden=work.disabled=!known||child;
         const sport=form.elements.sport;

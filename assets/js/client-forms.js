@@ -84,10 +84,14 @@ window.CrmForms=(()=>{
   document.getElementById('formsStatus').textContent=message;
  }
  function unseen(){return receivedIds.filter(id=>!DpsCampaign.match(id)&&!state.dismissedFormDeliveries?.includes(id)&&!all().some(x=>x.r.responses?.some(y=>y.deliveryId===id||y.data?.crmFormRequest===id)));}
- function inboxRows(){return unseen().sort((a,b)=>(inboxDetails.get(a)?.at||Infinity)-(inboxDetails.get(b)?.at||Infinity)||a.localeCompare(b)).map(id=>{
+ function inboxLabel(id){
   const match=all().find(x=>x.r.id===id),details=inboxDetails.get(id);
   const name=details?.name||(match?.c&&clientName(match.c))||'Jméno neuvedeno';
   const kind=(details?.formId==='life-health'?'Zdravotní dotazník':form(details?.formId||match?.r.formId)?.name)||'Neurčený typ dotazníku';
+  return {name,kind};
+ }
+ function inboxRows(){return unseen().sort((a,b)=>(inboxDetails.get(a)?.at||Infinity)-(inboxDetails.get(b)?.at||Infinity)||a.localeCompare(b)).map(id=>{
+  const {name,kind}=inboxLabel(id),details=inboxDetails.get(id);
   const time=details?.at?new Date(details.at).toLocaleString('cs-CZ',{dateStyle:'short',timeStyle:'short'}):'';
   return `<div class="form-inbox-row"><button class="btn" onclick="CrmForms.openInbox('${id}')"><strong>${esc(name)}</strong> · ${esc(kind)} · Zkontrolovat</button>${time?'<small>'+esc(time)+'</small>':''}<button class="btn slim" onclick="CrmForms.dismissInbox('${id}')">Odebrat z přijatých</button></div>`;
 
@@ -120,15 +124,11 @@ window.CrmForms=(()=>{
   const count=unseen().length;badge.hidden=!count;badge.textContent=count?'Nové · '+count:'';
   const list=document.getElementById('formsInboxList');if(list)list.innerHTML=inboxRows();
  }
- async function dismissInbox(id){
+ function dismissInbox(id){
   if(!unseen().includes(id))return;
-  let label='vybraný dotazník';
-  try{
-   const {answer}=await inboxFetch('/form-inbox?id='+encodeURIComponent(id));
-   const parsed=await parse(answer);
-   label=[form(parsed.formId)?.name,parsed.name].filter(Boolean).join(' · ')||label;
-  }catch{alert('Dotazník se nepodařilo načíst. Zkontrolujte připojení složky a zkuste to znovu.');return;}
-  if(!unseen().includes(id)||!confirm('Odebrat z přijatých: '+label+'? Zmizí také z počtu nových odpovědí. Soubor zůstane na Google Disku.'))return;
+  const {name,kind}=inboxLabel(id);
+  const label=[name,kind].join(' · ');
+  if(!confirm('Odebrat z přijatých: '+label+'? Zmizí také z počtu nových odpovědí. Soubor zůstane na Google Disku.'))return;
   const previous=state.dismissedFormDeliveries||[];
   state.dismissedFormDeliveries=[...previous,id];
   if(!persist()){state.dismissedFormDeliveries=previous;return;}

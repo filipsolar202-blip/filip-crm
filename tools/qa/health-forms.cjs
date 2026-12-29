@@ -8,10 +8,6 @@ const root = path.resolve(__dirname,'../..');
   try {
     const ctx = await browser.newContext();
     const fixture = require('./fixture.cjs');
-    async function expandSections(form){
-      const closed=form.locator('.health-panel:not([open]) > summary:visible');
-      while(await closed.count())await closed.first().click();
-    }
     let answer;
     await ctx.route('**/*',route => {
       const url = new URL(route.request().url());
@@ -90,7 +86,7 @@ const root = path.resolve(__dirname,'../..');
       await familyPreview.getByRole('button',{name:'Test Dítě',exact:true}).click();
       assert.equal(await child.locator('[name=weight]').inputValue(),'23');
       assert.equal(await child.locator('[name=child3][value=yes]').isVisible(),false);
-      await expandSections(child);
+
       await child.locator('[name=area_care][value=yes]').check();
       assert.ok(await child.locator('[name=child3][value=yes]').isVisible());
       assert.equal(await child.locator('[name=work]').isVisible(),false);
@@ -161,7 +157,12 @@ const root = path.resolve(__dirname,'../..');
         assert.equal(await form.locator('[name=smoke]:checked').inputValue(),'yes');
         assert.equal(await form.locator('[name=smoke]').first().locator('xpath=ancestor::fieldset[1]').locator('textarea:visible').count(),0);
         await form.getByLabel('Nekuřák',{exact:true}).check();
-        await expandSections(form);
+        const area=form.locator('.health-area:has([name=area_conditions])');
+        const original=await area.evaluate(el=>getComputedStyle(el).backgroundColor);
+        await form.locator('[name=area_conditions][value=no]').check();
+        assert.ok(await area.locator('.complete').isVisible());
+        assert.notEqual(await area.evaluate(el=>getComputedStyle(el).backgroundColor),original);
+        assert.equal(await area.locator('textarea:visible').count(),0);
         assert.equal(await form.locator('input[name^=area_][value=no]:visible').count(),6);
         await form.locator('[name=area_conditions][value=yes]').check();
         await form.locator('[name=k1b][value=yes]').check();
@@ -191,14 +192,14 @@ const root = path.resolve(__dirname,'../..');
         await client.getByRole('button',{name:'Test Partner',exact:true}).click();
         const extra=client.locator('#health-person-2');
         for(const [k,v] of Object.entries({name:'Test Partner',birth:'1990-04-04',height:'172',weight:'67'}))assert.equal(await extra.locator('[name="'+k+'"]').inputValue(),v);
-        await expandSections(extra);await extra.locator('[name=doctorContact]').fill('Ordinace Test');
+        await extra.locator('[name=doctorContact]').fill('Ordinace Test');
         await extra.locator('[name=doctor]').fill('Test lékař');
         await extra.locator('[name=sex]').selectOption('female');
         for(const no of await extra.locator('fieldset input[value=no]:visible').all())await no.check();
         for(const check of await extra.getByRole('checkbox').all())await check.check();
         await client.getByRole('button',{name:'Test Dítě',exact:true}).click();
         const kid=client.locator('#health-person-3');
-        await expandSections(kid);await kid.locator('[name=doctorContact]').fill('Ordinace Test');
+        await kid.locator('[name=doctorContact]').fill('Ordinace Test');
         await kid.locator('[name=weight]').fill('22');
         await kid.locator('[name=sex]').selectOption('female');
         await kid.locator('[name=doctor]').fill('Test pediatr');
@@ -255,6 +256,23 @@ const root = path.resolve(__dirname,'../..');
     await crm.evaluate(id=>CrmForms.openRecord(id),answer.crmFormRequest);
     await crm.getByRole('button',{name:'Doplnit telefonicky'}).click();
     await crm.getByText(/Testovací klient Alfa · Doplnit s klientem/).waitFor();
+    if(insurer==='shared'){
+      const id='00000000-0000-4000-8000-000000000001';
+      answer={...answer,crmFormRequest:id};
+      await crm.reload();
+      await crm.evaluate(()=>CrmForms.render());
+      await crm.waitForFunction(()=>document.querySelector('#formsInboxList')?.textContent.includes('Test Alfa'));
+      let reads=0;
+      await crm.route('**/form-inbox?id=*',route=>{reads++;return route.abort();});
+      crm.once('dialog',dialog=>dialog.dismiss());
+      await crm.evaluate(id=>CrmForms.dismissInbox(id),id);
+      assert.ok(await crm.evaluate(id=>!state.dismissedFormDeliveries?.includes(id),id));
+      crm.once('dialog',dialog=>{assert.ok(dialog.message().includes('Test Alfa'));return dialog.accept();});
+      await crm.evaluate(id=>CrmForms.dismissInbox(id),id);
+      assert.equal(reads,0);
+      await crm.reload();
+      assert.ok(await crm.evaluate(id=>state.dismissedFormDeliveries.includes(id),id));
+    }
     console.log('OK',insurer,'– odeslání, příjem, izolace klienta, kontrola rizik a stavu.');
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
