@@ -462,6 +462,8 @@ function clientMailHtml(draft) {
  const label=url=>/dotaznik|questionnaire|\/forms\//i.test(url)?'Vyplnit dotazník':'Otevřít odkaz';
  if(draft.html){const doc=new DOMParser().parseFromString(draft.html,'text/html');doc.querySelectorAll('a[href]').forEach(a=>{if(/^https?:\/\//.test(a.textContent.trim())){a.textContent=label(a.href);a.style.fontWeight='700';}});return doc.body.innerHTML;}
  const paragraphs=String(draft.body||'').split(/\n\n+/).map(part=>{
+  const healthLink=part.match(/^Zdravotní dotazník k vyplnění:\s*\n(https?:\/\/\S+)$/i);
+  if(healthLink)return `<p style="margin:20px 0">${link(healthLink[1],'Zdravotní dotazník k vyplnění')}</p>`;
   const match=part.match(/^(?:Vyplnit dotazník|Dotazník):\s*\n(https?:\/\/\S+)$/i);
   if(match)return `<p style="margin:20px 0">${link(match[1],'Vyplnit dotazník')}</p>`;
   const tokens=part.split(/(https?:\/\/[^\s<>]+)/g);

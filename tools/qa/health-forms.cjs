@@ -108,6 +108,8 @@ const root = path.resolve(__dirname,'../..');
       await crm.getByRole('button',{name:'Připravit e-mail',exact:true}).click();
       await crm.locator('#clientMailDraft.show').waitFor();
       assert.ok(await crm.evaluate(()=>clientMailDrafts[0].body.includes(findClient(1).clientForms.at(-1).url) && clientMailDrafts[0].to===findClient(1).email));
+      assert.equal(await crm.evaluate(()=>clientMailDrafts[0].subject),'Zdravotní dotazník k vyplnění');
+      assert.equal(await crm.locator('#clientMailDraft a').filter({hasText:'Zdravotní dotazník k vyplnění'}).getAttribute('href'),await crm.evaluate(()=>findClient(1).clientForms.at(-1).url));
       await crm.evaluate(()=>closeModal('clientMailDraft'));
       await crm.locator('#healthNextDate').fill('2099-01-02');
       await crm.getByRole('button',{name:'Potvrdit skutečné odeslání'}).click();
