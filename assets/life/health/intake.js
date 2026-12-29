@@ -17,7 +17,18 @@ window.HealthIntake = (() => {
     const extended = adult && (scope==='full' || yes('base') || HealthQuestions.nn.questions.some(q=>q.group==='adult1' && yes(q.id) && scope!=='base'));
     const groups = key==='nn' ? {base:adult,adult1:adult&&(scope!=='base'||yes('base')),adult2:extended,child1:scope==='child',insurance:true}
       : {insurance:key==='shared',general:true,medical:true,drugs:yes('drugs'),baby:person.age!=='' && Number(person.age)<3,female:person.sex==='female',male:person.sex==='male'};
-    return editionFor(key,edition).questions.filter(q=>groups[q.group] && (!q.when || yes(q.when)));
+    const schema=editionFor(key,edition);
+    if(schema.pediatric){
+      if(!/^\d{1,3}$/.test(person.age))return [];
+      const age=Number(person.age),range=person.nnMinorScope;
+      if(age<18 && ((age<15 && ['child','childInfo'].includes(range)) || (age>=15 && ['base','short','full'].includes(range)))){
+        const nnAnswers=Object.fromEntries(Object.entries(answers).map(([id,a])=>[id.replace(/^nnMinor_/,''),a]));
+        const ids=new Set(questions('nn',range,person,nnAnswers).map(q=>q.group==='child1'?q.id:'nnMinor_'+q.id));
+        return schema.questions.filter(q=>ids.has(q.id));
+      }
+      if(age<18)return schema.questions.filter(q=>q.group==='pediatric' || (q.group==='baby' && Number(person.age)<3));
+    }
+    return schema.questions.filter(q=>!q.id.startsWith('nnMinor_') && groups[q.group] && (!q.when || yes(q.when)));
   }
   function valid(a,r) {
     if (!a || a.type!=='life-health-answers' || a.version!==1 || a.formId!=='life-health' || a.status!=='ready' || a.consent!==true ||

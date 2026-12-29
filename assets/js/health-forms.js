@@ -11,7 +11,7 @@ window.CrmHealthForms = (() => {
   }
   function open(clientId,caseId) {
     crmExtraModal('healthForms','Univerzální zdravotní dotazník',`<p><a id="healthPreview" target="_blank" rel="noopener">Otevřít náhled dotazníku</a></p><label class="field">Klient<select id="healthClient"><option value="">Vyberte klienta</option>${state.clients.map(c=>`<option value="${esc(c.id)}">${esc(clientName(c))}</option>`).join('')}</select></label>
-    <label class="field">Obchodní případ<select id="healthCase"></select></label><fieldset id="healthPeople" hidden><legend>Koho zahrnout do zdravotního dotazníku</legend><p id="healthVariant" hidden></p><div id="healthChoices"></div></fieldset><label><input id="healthPrefill" type="checkbox" checked> Předvyplnit osobní údaje z CRM</label><p><button class="btn primary" id="healthPrepare">Připravit osobní odkaz</button></p><p role="status" id="healthMessage"></p>`);
+    <label class="field">Obchodní případ<select id="healthCase"></select></label><fieldset id="healthPeople" hidden><legend>Koho zahrnout do zdravotního dotazníku</legend><p id="healthVariant" hidden></p><div id="healthChoices"></div></fieldset><details><summary>Rozsah pro děti podle návrhu NN</summary><label class="field">Do 15 let<select id="healthNNChild"><option value="">Společný dětský dotazník</option><option value="child">NN · otázky 1–6</option><option value="childInfo">NN · pouze údaje a souběžné pojištění</option></select></label><label class="field">15–17 let<select id="healthNNTeen"><option value="">Společný dětský dotazník</option><option value="base">NN · základní otázka</option><option value="short">NN · základní otázka a otázky 1–4</option><option value="full">NN · celý rozsah</option></select></label></details><label><input id="healthPrefill" type="checkbox" checked> Předvyplnit osobní údaje z CRM</label><p><button class="btn primary" id="healthPrepare">Připravit osobní odkaz</button></p><p role="status" id="healthMessage"></p>`);
     const client=byId('healthClient'), cases=byId('healthCase'), fill=byId('healthPrefill'), btn=byId('healthPrepare');
     client.value=clientId || '';
     let people=[];
@@ -59,7 +59,7 @@ window.CrmHealthForms = (() => {
     function link(c,extra) {
       const url=new URL(base+'dotaznik.html','https://filipsolar202-blip.github.io/filip-crm/');
       const selected=c?profiles():[];
-      url.hash=new URLSearchParams({insurer:'shared',interactive:'1',scope:'standard',...extra,...(selected.length?{profile:JSON.stringify(selected[0])}:{}),...(selected.length>1?{members:JSON.stringify(selected.slice(1))}:{})});
+      url.hash=new URLSearchParams({insurer:'shared',interactive:'1',scope:'standard',...(byId('healthNNChild').value?{nnChild:byId('healthNNChild').value}:{}),...(byId('healthNNTeen').value?{nnTeen:byId('healthNNTeen').value}:{}),...extra,...(selected.length?{profile:JSON.stringify(selected[0])}:{}),...(selected.length>1?{members:JSON.stringify(selected.slice(1))}:{})});
       return url;
     }
     function preview(){
@@ -74,7 +74,7 @@ window.CrmHealthForms = (() => {
       if(client.value===String(clientId) && items.some(o=>String(o.id)===String(caseId)))cases.value=String(caseId);
       cases.disabled=!items.length;renderPeople();
     }
-    client.onchange=render;cases.onchange=renderPeople;fill.onchange=preview;render();
+    byId('healthNNChild').onchange=byId('healthNNTeen').onchange=preview;client.onchange=()=>{byId('healthNNChild').value=byId('healthNNTeen').value='';render();};cases.onchange=renderPeople;fill.onchange=preview;render();
     btn.onclick=async ()=>{
       const c=findClient(client.value), insurer='shared',healthScope='standard', opportunityId=cases.value;
       if(!c||!profiles().length)return;

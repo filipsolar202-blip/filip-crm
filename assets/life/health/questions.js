@@ -634,3 +634,19 @@ window.HealthQuestions = {
   });
   HealthQuestions.shared={version:'Společný poradenský dotazník · Allianz Allfa 1',questions,previous};
 }
+
+// Shared intake keeps its own edition so earlier family submissions remain readable.
+{
+  const previous=HealthQuestions.shared;
+  const pediatric=HealthQuestions.nn.questions.filter(q=>q.group==='child1').map(q=>({...q,group:'pediatric'}));
+  const childQuestion=(id,label,prompt)=>({id,label,prompt,group:'pediatric'});
+  pediatric.push(
+    childQuestion('childInjuryEffects','Zůstaly dítěti po některém úrazu trvalé následky?',
+      'Uveďte rok úrazu, postižené místo a jaké omezení má dítě dnes.'),
+    childQuestion('childDevelopment','Sledoval lékař dítě pro opožděný vývoj?',
+      'Popište oblast vývoje, věk při prvních potížích, vyšetření a současný stav.')
+  );
+  const questions=previous.questions.map(q=>q.id==='early'?{...q,label:'Narodilo se dítě před plánovaným termínem?',prompt:'Ve kterém týdnu těhotenství se narodilo?'}:
+    q.id==='birthWeight'?{...q,label:'Vážilo dítě při narození méně než 2 500 g?',prompt:'Uveďte porodní hmotnost, pokud ji znáte.'}:q);
+  HealthQuestions.shared={version:'Společný poradenský dotazník · dětská část 1',pediatric:true,questions:[...questions,...pediatric,...HealthQuestions.nn.questions.filter(q=>q.group!=='child1').map(q=>({...q,id:'nnMinor_'+q.id,group:q.group==='insurance'?'insurance':'nnMinor'}))],previous};
+}

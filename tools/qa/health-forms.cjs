@@ -72,6 +72,30 @@ const root = path.resolve(__dirname,'../..');
       await familyPreview.goto(await crm.locator('#healthPreview').getAttribute('href'));
       assert.equal(await familyPreview.locator('#interactive [name=name]').inputValue(),'Test Partner');
       assert.equal(await familyPreview.frameLocator('iframe').locator('[name=height]').inputValue(),'117');
+      const child=familyPreview.frameLocator('iframe').locator('#interactive');
+      assert.ok(await child.locator('[name=child3][value=yes]').isVisible());
+      assert.equal(await child.locator('[name=work]').isVisible(),false);
+      assert.equal(await child.locator('[name=birthWeight][value=yes]').isVisible(),false);
+      const newborn=await familyPreview.evaluate(()=>new Date().getFullYear()+'-01-01');
+      await child.locator('[name=birth]').fill(newborn);
+      assert.ok(await child.locator('[name=birthWeight][value=yes]').isVisible());
+      await child.locator('[name=birthWeight][value=yes]').check();
+      await child.locator('textarea:visible').fill('Test porodní hmotnosti');
+      await child.locator('[name=birth]').fill('2020-03-01');
+      assert.equal(await child.locator('[name=birthWeight]:checked').count(),0);
+      const boundary=await familyPreview.evaluate(()=>{
+        const ids=(age,range,answers={},edition)=>HealthIntake.questions('shared','standard',{age:String(age),sex:'female',nnMinorScope:range},answers,edition).map(q=>q.id);
+        return [
+          ids(2).includes('birthWeight'), !ids(3).includes('birthWeight'),
+          ids(14,'child').includes('child6'), !ids(14,'childInfo').includes('child6'),
+          ids(15,'base').includes('nnMinor_base'), !ids(15,'base').includes('nnMinor_adult1a'),
+          ids(15,'base',{nnMinor_base:{value:'yes'}}).includes('nnMinor_adult1a'),
+          ids(17).includes('child3'), ids(17,'full').includes('nnMinor_adult9'),
+          !ids(18).includes('child3'), !ids(18).includes('nnMinor_other'),
+          !ids(10,null,{},HealthQuestions.shared.previous.version).includes('child3')
+        ];
+      });
+      assert.ok(boundary.every(Boolean));
       await familyPreview.close();
       await picks.getByLabel(/Klient/).check();await picks.getByLabel(/Test Dítě/).uncheck();
       await crm.locator('#healthPrepare').click();
@@ -97,7 +121,7 @@ const root = path.resolve(__dirname,'../..');
     if(['shared','nn','koop'].includes(insurer)){
       const form=client.locator('#interactive');
       if(insurer==='shared')assert.equal(await form.locator('[name=name]').inputValue(),'Testovací klient Alfa');
-      for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) await form.locator('[name="'+name+'"]').fill(value);
+      for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) {const input=form.locator('[name="'+name+'"]');if(await input.isEditable())await input.fill(value);}
       await form.locator('[name="sex"]').selectOption('male');
       await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':insurer==='shared'?'k1b':'smoke')+'"]').check();
       await form.locator('textarea:visible').fill('Test kladné odpovědi');

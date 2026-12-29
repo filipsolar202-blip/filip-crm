@@ -6,7 +6,12 @@
   if(!preview && (!FormContext.direct || params.has('meeting') || !(Number(params.get('expires'))>Date.now()))) return;
   const fields=['name','age','sex','height','weight','doctor','work','sport'];
   if(key==='shared'){fields.push('birth');get('healthBirth').hidden=false;}
-  const person=()=>Object.fromEntries(fields.map(k=>[k,form.elements[k].value.trim()]));
+  function person(){
+    const p=Object.fromEntries(fields.map(k=>[k,form.elements[k].disabled?'':form.elements[k].value.trim()]));
+    const range=params.get(+p.age<15?'nnChild':'nnTeen');
+    if(key==='shared' && p.age!=='' && +p.age<18 && range)p.nnMinorScope=range;
+    return p;
+  }
   const answers={};
   get('insurer').textContent=HealthForms[key].name;
   if (HealthForms[key].file) get('source').href=HealthForms[key].file;
@@ -44,6 +49,11 @@
     }
     blocks.set(q.id,{box,follow,details});get('questions').append(box);
   }
+  const pediatric=key==='shared' && HealthQuestions.shared.pediatric;
+  const declarationText=form.elements.truth.closest('label').querySelector('span');
+  const adultDeclaration=declarationText.textContent;
+  const guidance=document.createElement('p');
+  if(pediatric)get('questions').before(guidance);
   function update(){
     const active=new Set(HealthIntake.questions(key,scope,person(),answers).map(q=>q.id));
     for(const [id,{box,follow,details}] of blocks){
@@ -53,6 +63,18 @@
       if(id==='injury') follow.querySelectorAll('input,select,button').forEach(el=>el.disabled=follow.hidden);
     }
     const age=form.elements.age;
+    if(pediatric){
+      const known=/^\d{1,3}$/.test(age.value),child=known && Number(age.value)<18;
+      const work=form.elements.work;
+      work.closest('label').hidden=work.disabled=!known||child;
+      const sport=form.elements.sport;
+      sport.closest('label').hidden=sport.disabled=!known||Number(age.value)<3;
+      const wording=(child?'Jako zákonný zástupce dítěte potvrzuji, že údaje uvádím za uvedené dítě. ':'')+adultDeclaration;
+      if(declarationText.textContent!==wording){declarationText.textContent=wording;form.elements.truth.checked=false;}
+      guidance.textContent=!known?'Pro výběr otázek doplňte datum narození nebo věk.':child?
+        'Za dítě odpovídá rodič nebo zákonný zástupce. Popište zdravotní stav dítěte od narození.'+
+          (person().nnMinorScope?' Rozsah vybral poradce podle návrhu NN.':''):'';
+    }
     age.setCustomValidity(nn && age.value && (Number(age.value)<15)!==scope?.startsWith('child')?'Věk neodpovídá zvolené verzi NN. Požádejte poradce o správný odkaz.':'');
   }
   let profile={};
@@ -60,10 +82,12 @@
   for(const k of fields) if(profile[k]!=null) form.elements[k].value=String(profile[k]).slice(0,500);
   function updateAge(){
     const birth=form.elements.birth.value;
-    if(!birth)return;
+    form.elements.age.readOnly=!!birth;
+    if(!birth){form.elements.birth.setCustomValidity('');return;}
     const now=new Date(),dob=new Date(birth+'T12:00:00');
     const age=now.getFullYear()-dob.getFullYear()-Number(now.getMonth()<dob.getMonth() || now.getMonth()===dob.getMonth() && now.getDate()<dob.getDate());
-    if(age>=0 && age<=120) form.elements.age.value=age;
+    form.elements.age.value=age>=0 && age<=120?age:'';
+    form.elements.birth.setCustomValidity(age>=0 && age<=120?'':'Zkontrolujte datum narození.');
   }
   if(key==='shared'){updateAge();form.elements.birth.onchange=()=>{updateAge();update();};}
   if(profile.smoker===true) form.querySelector('input[name=smoke][value=yes]')?.click();
