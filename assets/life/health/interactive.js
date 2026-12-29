@@ -2,8 +2,10 @@
   const params=new URLSearchParams(location.hash.slice(1)), key=params.get('insurer'), scope=params.get('scope');
   if(params.get('interactive')!=='1' || !Object.hasOwn(HealthQuestions,key)) return;
   const get=id=>document.getElementById(id), form=get('interactive'), status=get('status');
-  if(!FormContext.direct || params.has('meeting') || !(Number(params.get('expires'))>Date.now())) return;
+  const preview=key==='shared' && params.get('preview')==='1';
+  if(!preview && (!FormContext.direct || params.has('meeting') || !(Number(params.get('expires'))>Date.now()))) return;
   const fields=['name','age','sex','height','weight','doctor','work','sport'];
+  if(key==='shared'){fields.push('birth');get('healthBirth').hidden=false;}
   const person=()=>Object.fromEntries(fields.map(k=>[k,form.elements[k].value.trim()]));
   const answers={};
   get('insurer').textContent=HealthForms[key].name;
@@ -52,10 +54,23 @@
     const age=form.elements.age;
     age.setCustomValidity(nn && age.value && (Number(age.value)<15)!==scope?.startsWith('child')?'Věk neodpovídá zvolené verzi NN. Požádejte poradce o správný odkaz.':'');
   }
+  let profile={};
+  if(key==='shared'){try{profile=JSON.parse(params.get('profile')||'{}')||{};}catch{}}
+  for(const k of fields) if(profile[k]!=null) form.elements[k].value=String(profile[k]).slice(0,500);
+  function updateAge(){
+    const birth=form.elements.birth.value;
+    if(!birth)return;
+    const now=new Date(),dob=new Date(birth+'T12:00:00');
+    const age=now.getFullYear()-dob.getFullYear()-Number(now.getMonth()<dob.getMonth() || now.getMonth()===dob.getMonth() && now.getDate()<dob.getDate());
+    if(age>=0 && age<=120) form.elements.age.value=age;
+  }
+  if(key==='shared'){updateAge();form.elements.birth.onchange=()=>{updateAge();update();};}
+  if(profile.smoker===true) form.querySelector('input[name=smoke][value=yes]')?.click();
+  if(preview){get('instructions').textContent='Náhled dotazníku. Otázky si můžete vyzkoušet. Pro odeslání použijte osobní odkaz klienta.';form.querySelector('button.primary').hidden=true;}
   form.elements.age.oninput=form.elements.sex.onchange=update;update();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if (!form.reportValidity() || !form.elements.truth.checked) return;
+    if (preview || !form.reportValidity() || !form.elements.truth.checked) return;
     const declaration = {
       text: form.elements.truth.closest('label').querySelector('span').textContent,
       confirmedAt: new Date().toISOString()

@@ -32,18 +32,37 @@ const root = path.resolve(__dirname,'../..');
     const crm = await ctx.newPage();
     await crm.goto('https://crm.test/FILIP-CRM.html');
     await crm.locator('[data-view="forms"]').click();
-    await crm.getByRole('button',{name:'Zdravotní dotazníky pojišťoven'}).click();
-    await crm.locator('#healthClient').selectOption('1');
-    const insurer=process.argv[2]||'nn';
-    await crm.locator('#healthProduct').selectOption(insurer);
-    if(insurer==='nn') await crm.locator('#healthScope').selectOption('base');
-    await crm.locator('#healthPrepare').click();
-    await crm.locator('#healthRecord.show').waitFor();
-    const link = await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
+    const insurer=process.argv[2]||'shared';
+    let link;
+    if(insurer==='shared'){
+      await crm.getByRole('button',{name:'Univerzální zdravotní dotazník'}).click();
+      const preview=await ctx.newPage();
+      await preview.goto(await crm.locator('#healthPreview').getAttribute('href'));
+      await preview.locator('#interactive').waitFor();
+      assert.equal(await preview.locator('#interactive button.primary').isVisible(),false);
+      await preview.close();
+      await crm.locator('#healthClient').selectOption('1');
+      await crm.locator('#healthCase').selectOption('30');
+      await crm.locator('#healthPrepare').click();
+      await crm.locator('#healthRecord.show').waitFor();
+      link=await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
+      assert.equal(await crm.evaluate(()=>String(findClient(1).clientForms.at(-1).opportunityId)),'30');
+    }else{
+      // Previously issued links must remain usable after the unified picker replaces the old UI.
+      link=await crm.evaluate(async insurer=>{
+        const id=crypto.randomUUID(),ticket=await CrmForms.issueTicket(id,'life-health');
+        const scope=insurer==='nn'?'base':'standard',interactive=['nn','koop'].includes(insurer);
+        const url=new URL('https://filipsolar202-blip.github.io/filip-crm/assets/life/health/dotaznik.html');
+        url.hash=new URLSearchParams({request:id,insurer,...(interactive?{interactive:'1',scope}:{}),...ticket});
+        (findClient(1).clientForms||=[]).push({id,formId:'life-health',insurer,...(interactive?{healthScope:scope}:{}),name:'Test',url:url.href,responses:[]});
+        persist();return url.href;
+      },insurer);
+    }
     const client = await ctx.newPage();
     await client.goto(link);
     if(['shared','nn','koop'].includes(insurer)){
       const form=client.locator('#interactive');
+      if(insurer==='shared')assert.equal(await form.locator('[name=name]').inputValue(),'Testovací klient Alfa');
       for(const [name,value] of Object.entries({name:'Test Alfa',age:'35',height:'175',weight:'75',doctor:'Test lékař'})) await form.locator('[name="'+name+'"]').fill(value);
       await form.locator('[name="sex"]').selectOption('male');
       await form.locator('input[value="yes"][name="'+(insurer==='nn'?'base':insurer==='shared'?'k1b':'smoke')+'"]').check();
