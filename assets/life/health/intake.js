@@ -24,6 +24,8 @@ window.HealthIntake = (() => {
         a.crmFormRequest!==r.id || a.insurer!==r.insurer || !Object.hasOwn(HealthQuestions,a.insurer) || typeof a.edition!=='string' || !editionFor(a.insurer,a.edition) ||
         a.scope!==r.healthScope || !a.person || !a.answers || typeof a.answers!=='object' || Array.isArray(a.answers)) return false;
     if (a.insurer==='shared' && (a.scope!=='standard' || !a.declaration?.text || !Number.isFinite(Date.parse(a.declaration.confirmedAt)))) return false;
+    if(a.additionalPeople!==undefined && (a.insurer!=='shared'|| !Array.isArray(a.additionalPeople) || a.additionalPeople.length>6 ||
+      !a.additionalPeople.every(member=>member && member.additionalPeople===undefined && member.edition===a.edition && valid(member,r))))return false;
     const p=a.person;
     if (!['name','age','sex','height','weight','doctor','work','sport'].every(k=>typeof p[k]==='string' && p[k].length<=500) ||
         !p.name.trim() || !/^\d{1,3}$/.test(p.age) || +p.age>120 || !['male','female'].includes(p.sex) ||

@@ -35,6 +35,25 @@ const root = path.resolve(__dirname,'../..');
     const insurer=process.argv[2]||'shared';
     let link;
     if(insurer==='shared'){
+      const household=await crm.evaluate(()=>{
+        const c=findClient(1),r={id:crypto.randomUUID(),formId:'life',responses:[],opportunityId:30};
+        (c.clientForms||=[]).push(r);
+        const data=Life.fresh();data.crmFormRequest=r.id;data.household='married';
+        data.adults[0].name=clientName(c);data.adults[1].name='Test Partner';data.adults[1].birth='1990-04-04';
+        data.children=[{name:'Test Dítě',birth:'2020-03-01'}];
+        LifeCase.received(c,r,data,r.id,Date.now());LifeCase.received(c,r,data,r.id,Date.now());
+        return [r.responses.length,c.familyLinks.map(l=>[l.type,findClient(l.clientId).familyLinks[0].type])];
+      });
+      assert.deepEqual(household,[1,[['partner','partner'],['child','parent']]]);
+      await crm.evaluate(()=>LifeCase.offer(30));
+      await crm.locator('#lifeOfferText').fill('Varianta A a B');
+      await crm.locator('#lifeOfferNext').fill('2099-01-01');
+      await crm.locator('#lifeOfferSent').click();
+      await crm.locator('#lifeChoice').fill('Varianta B');
+      await crm.locator('#lifeChosen').click();
+      assert.equal(await crm.locator('#healthCase').inputValue(),'30');
+      assert.equal(await crm.evaluate(()=>state.opportunities.find(o=>o.id===30).lifeVariant),'Varianta B');
+      await crm.evaluate(()=>closeModal('healthForms'));
       await crm.getByRole('button',{name:'Univerzální zdravotní dotazník'}).click();
       const preview=await ctx.newPage();
       await preview.goto(await crm.locator('#healthPreview').getAttribute('href'));
@@ -45,6 +64,9 @@ const root = path.resolve(__dirname,'../..');
       await crm.locator('#healthCase').selectOption('30');
       await crm.locator('#healthPrepare').click();
       await crm.locator('#healthRecord.show').waitFor();
+      await crm.locator('#healthNextDate').fill('2099-01-02');
+      await crm.getByRole('button',{name:'Potvrdit skutečné odeslání'}).click();
+      assert.ok(await crm.evaluate(()=>findClient(1).clientForms.at(-1).sentDate));
       link=await crm.evaluate(()=>findClient(1).clientForms.at(-1).url);
       assert.equal(await crm.evaluate(()=>String(findClient(1).clientForms.at(-1).opportunityId)),'30');
     }else{
@@ -79,6 +101,14 @@ const root = path.resolve(__dirname,'../..');
         if(!await input.locator('..').locator('..').locator('input:checked').count()) await input.check();
       }
       for(const checkbox of await form.getByRole('checkbox').all()) await checkbox.check();
+      if(insurer==='shared'){
+        await form.getByRole('button',{name:'Přidat další pojištěnou osobu'}).click();
+        const extra=client.frameLocator('iframe').locator('#interactive');
+        for(const [k,v] of Object.entries({name:'Test Partner',birth:'1990-04-04',age:'35',height:'170',weight:'67',doctor:'Test lékař'}))await extra.locator('[name="'+k+'"]').fill(v);
+        await extra.locator('[name=sex]').selectOption('female');
+        for(const no of await extra.locator('fieldset:visible input[value=no]').all())await no.check();
+        for(const check of await extra.getByRole('checkbox').all())await check.check();
+      }
       await form.locator('button.primary').click();
     }else{
       await client.locator('#pdf').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic\n%%EOF')});
@@ -87,13 +117,17 @@ const root = path.resolve(__dirname,'../..');
     }
     await client.getByText('Děkujeme za vyplnění!').waitFor();
     await crm.reload();
-    await crm.waitForFunction(()=>findClient(1)?.clientForms?.some(r=>r.responses.length));
+    await crm.waitForFunction(()=>findClient(1)?.clientForms?.some(r=>r.formId==='life-health' && r.responses.length));
     const result = await crm.evaluate(a=>{
       const r=findClient(1).clientForms.at(-1);
       return [r.responses.length,CrmHealthForms.accept(r.id,a,Date.now()),r.responses.length,CrmHealthForms.accept(r.id,{...a,insurer:'wrong'},Date.now()),a.pdf?JSON.stringify(r).includes(a.pdf):!CrmHealthForms.model(findClient(1)).includes('Test kladné odpovědi'),findClient(2).clientForms?.length||0];
     },answer);
     assert.deepEqual(result,[1,true,1,false,false,0]);
     if(insurer==='shared'){
+      assert.equal(answer.additionalPeople[0].person.name,'Test Partner');
+      assert.equal(await crm.evaluate(()=>findClient(1).clientForms.at(-1).responses[0].intake.additionalPeople[0].person.name),'Test Partner');
+      const family=await crm.evaluate(()=>CrmHealthForms.familyView(state.clients.find(c=>c.name==='Test Partner')));
+      assert.ok(family.includes('Test Partner')&&!family.includes('Test kladné odpovědi'));
       const model=await crm.evaluate(()=>CrmHealthForms.model(findClient(1)));
       assert.equal((model.match(/<li>/g)||[]).length,2);
       assert.ok(model.includes('Test rozbalené podotázky'));

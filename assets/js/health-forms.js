@@ -16,7 +16,8 @@ window.CrmHealthForms = (() => {
     client.value=clientId || '';
     function seed(c) {
       if(!c || !fill.checked) return {};
-      const identity=CrmLife.identity(c), adult=c.lifeInsurance?.data?.adults?.[0] || {};
+      const incoming=(c.clientForms||[]).filter(r=>r.formId==='life').flatMap(r=>r.responses||[]).filter(r=>r.data?.adults).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0];
+      const identity=CrmLife.identity(c), adult=(incoming && (!c.lifeInsurance?.updatedAt || incoming.receivedAt>c.lifeInsurance.updatedAt)?incoming.data.adults[0]:c.lifeInsurance?.data?.adults?.[0]) || {};
       const history=(c.clientForms||[]).flatMap(r=>r.responses||[]).filter(r=>r.intake?.person).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)));
       const normalize=v=>String(v||'').trim().toLocaleLowerCase().split(/\s+/).sort().join(' ');
       const known=[identity.name,clientName(c)].map(normalize);
@@ -32,7 +33,8 @@ window.CrmHealthForms = (() => {
     function preview(){byId('healthPreview').href=link(findClient(client.value),{preview:'1'}).href;}
     function render(){
       const items=(state.opportunities||[]).filter(o=>String(o.clientId)===client.value);
-      cases.replaceChildren(new Option('Pouze ke klientovi',''),...items.map(o=>new Option([o.title||o.product||o.category||'Případ',o.company,o.status].filter(Boolean).join(' · '),o.id)));
+      cases.replaceChildren(new Option('Založit nový případ životního pojištění',''),...items.map(o=>new Option([o.title||o.product||o.category||'Případ',o.company,o.status].filter(Boolean).join(' · '),o.id)));
+      const life=items.filter(o=>o.category==='Život'&&isOpenOpportunity(o));if(life.length===1)cases.value=String(life[0].id);
       if(client.value===String(clientId) && items.some(o=>String(o.id)===String(caseId)))cases.value=String(caseId);
       cases.disabled=!items.length;btn.disabled=!client.value;preview();
     }
@@ -46,10 +48,12 @@ window.CrmHealthForms = (() => {
         const url=link(c,{request:id,expires:ticket.expires,signature:ticket.signature});
         const clientNow=findClient(c.id);
         if(!clientNow || opportunityId && !state.opportunities.some(o=>String(o.id)===opportunityId && String(o.clientId)===String(c.id))) throw Error('Klient nebo případ už není dostupný.');
-        const record={id,formId:'life-health',insurer,healthScope,...(opportunityId?{opportunityId}:{}),name:'Univerzální zdravotní dotazník',url:url.href,updatedAt:new Date().toISOString(),responses:[]};
+        const newCase=opportunityId?null:{id:uid(),clientId:c.id,category:'Život',product:'Životní pojištění',status:'Opportunity',managementPartnerId:clientManagementId(c),createdAt:today(),updatedAt:today(),statusDate:today(),history:[]};
+        if(newCase)state.opportunities.push(newCase);
+        const record={id,formId:'life-health',insurer,healthScope,opportunityId:opportunityId||newCase.id,name:'Univerzální zdravotní dotazník',url:url.href,updatedAt:new Date().toISOString(),responses:[]};
         clientNow.clientForms ||= [];
         clientNow.clientForms.push(record);
-        if (!persist()) { clientNow.clientForms.pop(); throw Error('Osobní odkaz se nepodařilo uložit.'); }
+        if (!persist()) { clientNow.clientForms.pop();if(newCase)state.opportunities.pop(); throw Error('Osobní odkaz se nepodařilo uložit.'); }
         closeModal('healthForms'); renderActiveView(); detail(id);
       } catch (e) { byId('healthMessage').textContent = 'Zkontrolujte připojení schránky dotazníků. '+e.message; }
       finally { btn.disabled=client.disabled=fill.disabled=false;cases.disabled=cases.options.length<2; }
@@ -78,7 +82,19 @@ window.CrmHealthForms = (() => {
       action('Připravit e-mail',()=>prepareClientEmail(client,{externalTracking:true,to:client.email||'',subject:r.name,
         body:r.healthScope?'Dobrý den,\n\nprosím vyplňte zdravotní dotazník pro '+title(r)+' přímo v osobním odkazu. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url:'Dobrý den,\n\n'+(HealthForms[r.insurer].file?'v osobním odkazu najdete dotazník':'v příloze najdete dotazník')+' pro '+title(r)+'. Vyplňte jej prosím a předejte mi jej jako PDF přes osobní odkaz. Odpovědi projdu a v případě potřeby Vám zavolám.\n\n'+r.url}));
       if (!r.healthScope && !HealthForms[r.insurer].file) byId('healthResult').textContent='Před odesláním přiložte do e-mailu dotazník z návrhu pojišťovny.';
-      if (!r.sentDate) action('Potvrdit skutečné odeslání',()=>change({sentDate:today()}));
+      if (!r.sentDate){
+        const o=state.opportunities.find(x=>String(x.id)===String(r.opportunityId)&&String(x.clientId)===String(client.id));
+        if(o)byId('healthActions').insertAdjacentHTML('beforebegin','<label class="field">Další kontakt<input required type="date" id="healthNextDate" min="'+today()+'"></label>');
+        action('Potvrdit skutečné odeslání',()=>{
+          if(!o)return change({sentDate:today()});
+          if(!byId('healthNextDate').reportValidity())return;
+          const before=structuredClone(state),next=val('healthNextDate'),task=LifeCase.contact(o,'Odeslán zdravotní dotazník',next);
+          if(!task)return;
+          Object.assign(r,{sentDate:today(),reminderId:task.id,reminderDate:next,updatedAt:new Date().toISOString()});
+          if(!persist()){state=before;throw Error();}
+          renderActiveView();detail(id);
+        });
+      }
     } else {
       if (r.responses[0]?.intake) byId('healthResult').innerHTML=answerView(r.responses[0].intake,false);
       else action('Stáhnout vyplněný dotazník',async ()=>{
@@ -93,6 +109,7 @@ window.CrmHealthForms = (() => {
     }
   }
   function answerView(a,risksOnly) {
+    if(a.additionalPeople?.length){const {additionalPeople,...first}=a;return [first,...additionalPeople].map(person=>answerView(person,risksOnly)).join('');}
     const rows=HealthIntake.questions(a.insurer,a.scope,a.person,a.answers,a.edition)
       .filter(q=>!risksOnly || (q.group!=='insurance' && a.answers[q.id].value==='yes'));
     if(risksOnly && !rows.length) return '';
@@ -100,9 +117,30 @@ window.CrmHealthForms = (() => {
     const profile=risksOnly?'':`<p>Věk ${esc(p.age)} · ${p.sex==='female'?'Žena':'Muž'} · ${esc(p.height)} cm · ${esc(p.weight)} kg</p><p>Lékař · ${esc(p.doctor)}</p>${p.work?'<p>Povolání · '+esc(p.work)+'</p>':''}${p.sport?'<p>Sport · '+esc(p.sport)+'</p>':''}`;
     return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}<ul>${rows.map(q=>{const v=a.answers[q.id];return `<li><strong>${esc(q.label)}</strong> · ${v.value==='yes'?'Ano':'Ne'}${v.detail?'<p style="white-space:pre-wrap">'+esc(v.detail)+'</p>':''}</li>`;}).join('')}</ul>`;
   }
+  function familyAnswers(c){
+    const hits=[];
+    for(const link of c.familyLinks||[]){
+      const owner=findClient(link.clientId);
+      for(const r of owner?.clientForms||[]){
+        if(r.formId!=='life-health')continue;
+        for(const response of r.responses||[]){
+          for(const person of response.intake?.additionalPeople||[]){
+            const birth=CrmLife.identity(c).birth;
+            if(birth && person.person.birth===birth && norm(person.person.name)===norm(clientName(c)) && HealthIntake.valid(person,r))hits.push(person);
+          }
+        }
+      }
+    }
+    return hits;
+  }
+  function familyView(c){
+    const answers=familyAnswers(c);
+    return answers.length?`<details class="card"><summary>Moje odpovědi v rodinných zdravotních dotaznících</summary>${answers.map(a=>answerView(a,false)).join('')}</details>`:'';
+  }
   function model(c) {
     const sections=(c.clientForms||[]).filter(r=>r.formId==='life-health')
       .flatMap(r=>(r.responses||[]).filter(x=>x.intake && HealthIntake.valid(x.intake,r)).map(x=>answerView(x.intake,true))).filter(Boolean);
+    sections.push(...familyAnswers(c).map(a=>answerView(a,true)).filter(Boolean));
     return `<details class="card"><summary>Zdravotní rizika z dotazníků</summary>${sections.join('')||'<p>V přijatých interaktivních dotaznících zatím nejsou uvedena žádná rizika.</p>'}</details>`;
   }
   function valid(a,r) {
@@ -119,7 +157,12 @@ window.CrmHealthForms = (() => {
     const updatedAt=r.updatedAt, receivedAt=new Date(Number(time)||Date.now()).toISOString();
     r.responses.push({id,deliveryId:id,receivedAt,...(a.declaration ? {declaration:structuredClone(a.declaration)} : {}),...(interactive?{intake:structuredClone(a),filename:'Interaktivní dotazník'}:{filename:'Zdravotní dotazník.pdf'})});
     r.updatedAt=new Date().toISOString();
-    if (!persist()) {r.responses.pop(); r.updatedAt=updatedAt; return false;}
+    const task=state.activities.find(x=>r.reminderId!=null && String(x.id)===String(r.reminderId));
+    const o=state.opportunities.find(x=>String(x.id)===String(r.opportunityId)&&String(x.clientId)===String(matches[0].client.id));
+    const oldCompleted=task?.completed;
+    if(task)task.completed=true;
+    if(o)(o.history||=[]).push({d:today(),t:'Přijat zdravotní dotazník · '+(1+(a.additionalPeople?.length||0))+' os.'});
+    if (!persist()) {r.responses.pop(); r.updatedAt=updatedAt;if(task)task.completed=oldCompleted;if(o)o.history.pop();return false;}
     if(byId('healthRecord')?.classList.contains('show') && byId('healthRecord').dataset.request===id) detail(id);
     const panel=byId('clientHealthRisks');
     if(panel && String(selectedClientId)===String(matches[0].client.id)) panel.innerHTML=model(matches[0].client);
@@ -131,5 +174,5 @@ window.CrmHealthForms = (() => {
     const body=HealthIntake.valid(a,r)?answerView(a,false):'<p>Interaktivní odpovědi nejsou k dispozici.</p>';
     crmExtraModal('healthUnmatched','Přijatý zdravotní dotazník','<p>V tomto CRM chybí původní osobní odkaz. Odpověď nemá přiřazenou klientskou kartu.</p>'+body);
   }
-  return {open,detail,accept,status,model,unmatched};
+  return {open,detail,accept,status,model,unmatched,familyView};
 })();

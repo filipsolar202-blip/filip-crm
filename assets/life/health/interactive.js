@@ -15,6 +15,7 @@
   get('instructions').textContent='Vyplňte údaje za jednu pojištěnou osobu. U kladné odpovědi se otevřou doplňující otázky. Odpovědi projde váš poradce.';
   form.hidden=false;
   if(key==='koop') get('instructions').textContent+=' U kladných zdravotních odpovědí pojišťovna požaduje také lékařskou zprávu. Její předání s vámi domluví poradce.';
+  if(key==='shared')get('instructions').textContent='Vyplňte údaje první osoby. Další osobu přidáte na konci dotazníku. Za každou osobu vyplňte vlastní odpovědi a potvrzení.';
   const nn=key==='nn';
   get('nnProfile').hidden=!(nn || key==='shared');
   form.elements.doctor.required=true;
@@ -68,15 +69,48 @@
   if(profile.smoker===true) form.querySelector('input[name=smoke][value=yes]')?.click();
   if(preview){get('instructions').textContent='Náhled dotazníku. Otázky si můžete vyzkoušet. Pro odeslání použijte osobní odkaz klienta.';form.querySelector('button.primary').hidden=true;}
   form.elements.age.oninput=form.elements.sex.onchange=update;update();
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    if (preview || !form.reportValidity() || !form.elements.truth.checked) return;
+  const member=key==='shared' && params.get('member')==='1' && parent!==window;
+  const frames=[];
+  const primary=form.querySelector('button.primary');
+  if(member){
+    primary.hidden=true;
+    form.elements.birth.required=true;
+    get('instructions').textContent='Vyplňte jméno a datum narození této osoby podle údajů v prvním dotazníku. Na závěr potvrďte odpovědi za tuto osobu.';
+  }
+  if(key==='shared' && !member){
+    const add=document.createElement('button');add.type='button';add.textContent='Přidat další pojištěnou osobu';
+    primary.before(add);
+    add.onclick=()=>{
+      if(frames.length>=6)return;
+      const section=document.createElement('section'), heading=document.createElement('h2'), remove=document.createElement('button'), frame=document.createElement('iframe');
+      heading.textContent='Další pojištěná osoba';remove.type='button';remove.textContent='Odebrat tuto osobu';frame.title=heading.textContent;
+      frame.style.cssText='width:100%;height:65vh;border:1px solid #bbb';
+      const url=new URL(location.href),hash=new URLSearchParams(url.hash.slice(1));hash.delete('profile');hash.set('member','1');url.hash=hash;
+      frame.src=url.href;frames.push(frame);section.append(heading,remove,frame);add.before(section);add.disabled=frames.length>=6;
+      remove.onclick=()=>{if(!confirm('Odebrat tuto osobu a její rozepsané odpovědi?'))return;frames.splice(frames.indexOf(frame),1);section.remove();add.disabled=false;};
+    };
+  }
+  function collect(){
+    if(!form.reportValidity() || !form.elements.truth.checked)return null;
     const declaration = {
       text: form.elements.truth.closest('label').querySelector('span').textContent,
       confirmedAt: new Date().toISOString()
     };
     const data={type:'life-health-answers',formId:'life-health',status:'ready',version:1,declaration,insurer:key,scope,edition:HealthQuestions[key].version,person:person(),answers:structuredClone(answers),consent:form.elements.consent.checked,crmFormRequest:params.get('request')};
     if(!HealthIntake.valid(data,{id:data.crmFormRequest,insurer:key,healthScope:scope})){status.textContent='Zkontrolujte údaje a doplňte podrobnosti ke kladným odpovědím.';return;}
+    return data;
+  }
+  if(member)window.collectHealthPerson=collect;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(preview||member)return;
+    const data=collect();if(!data)return;
+    const additional=[];
+    for(const frame of frames){
+      const person=frame.contentWindow.collectHealthPerson?.();
+      if(!person){frame.scrollIntoView();status.textContent='Dokončete údaje a potvrzení za každou přidanou osobu.';return;}
+      additional.push(person);
+    }
+    if(additional.length)data.additionalPeople=additional;
     const button=form.querySelector('button.primary');button.disabled=true;
     try{if(await FormContext.submit(data,'life-health')){form.hidden=true;status.textContent='Odpovědi byly předány poradci.';}}finally{button.disabled=false;}
   };
