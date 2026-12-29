@@ -24,7 +24,13 @@ window.HealthInjuries = function(container, onChange) {
     const region=field('Oblast těla',regions);
     const map=document.createElementNS('http://www.w3.org/2000/svg','svg');
     map.setAttribute('viewBox','0 0 100 170'); map.setAttribute('width','90'); map.setAttribute('aria-hidden','true');
-    const shapes=['M40 17a10 10 0 1 0 20 0a10 10 0 1 0 -20 0','M36 35Q50 29 64 35L61 87H39Z','M47 36H53V86H47Z','M33 35L40 40L23 92L16 88ZM67 35L60 40L77 92L84 88Z','M38 89H62L67 158H58L50 108L42 158H33Z'];
+    const shapes=[
+      'M40 17C40 3 60 3 60 17Q60 24 55 27L55 32H45V27Q40 24 40 17Z',
+      'M44 31Q50 35 56 31Q65 32 68 39L62 58Q57 69 62 81Q50 88 38 81Q43 69 38 58L32 39Q35 33 44 31Z',
+      'M48 38Q50 36 52 38L52 76Q50 82 48 76Z',
+      'M33 37Q27 39 25 52L20 72L13 90Q11 97 15 98Q20 97 22 90L31 74L39 49ZM67 37Q73 39 75 52L80 72L87 90Q89 97 85 98Q80 97 78 90L69 74L61 49Z',
+      'M38 81Q50 86 62 81Q65 95 61 113L60 130L62 154Q68 163 58 162L54 159L51 130L50 104L48 132L45 159L42 162Q32 163 38 154L39 130L37 112Q33 95 38 81Z'
+    ];
     shapes.forEach((shape,i)=>{
       const part=document.createElementNS(map.namespaceURI,'path');part.setAttribute('d',shape);part.style.cursor='pointer';
       part.onclick=()=>{region.value=regions[i];region.dispatchEvent(new Event('input'));}; map.append(part);

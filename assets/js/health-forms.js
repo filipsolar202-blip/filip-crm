@@ -9,45 +9,51 @@ window.CrmHealthForms = (() => {
     if (r.responses?.length) return 'Přijato ke kontrole';
     return r.sentDate ? 'Čeká na odpověď' : 'Připraveno';
   }
+  function receivedLife(c,caseId){
+    const records=(c.clientForms||[]).filter(r=>r.formId==='life');
+    const latest=rows=>rows.flatMap(r=>r.responses||[]).filter(x=>x.data?.adults).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0]?.data;
+    const linked=records.filter(r=>caseId && String(r.opportunityId)===String(caseId));
+    return latest(linked) || latest(records) || c.lifeInsurance?.data;
+  }
+  function ownerProfile(c,adult) {
+    const identity=CrmLife.identity(c);
+    const history=(c.clientForms||[]).flatMap(r=>r.responses||[]).filter(r=>r.intake?.person).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)));
+    const normalize=v=>String(v||'').trim().toLocaleLowerCase().split(/\s+/).sort().join(' ');
+    const known=[identity.name,clientName(c)].map(normalize);
+    const prior=history.find(r=>known.includes(normalize(r.intake.person.name)))?.intake.person || {};
+    const person= !adult.name || known.includes(normalize(adult.name)) ? adult : {};
+    return {name:identity.name||clientName(c),birth:identity.birth||person.birth||prior.birth,sex:identity.sex||person.sex||prior.sex,height:person.height||prior.height,weight:person.weight||prior.weight,doctor:prior.doctor,doctorContact:prior.doctorContact,work:person.job||prior.work,sport:person.sportName||prior.sport,smoker:person.smoker===true?true:undefined};
+  }
+  function candidates(c,caseId){
+    const data=receivedLife(c,caseId),people=[];
+    people.push({role:'Klient',profile:ownerProfile(c,data?.adults?.[0]||{})});
+    function append(p,role){
+      const rc=p.nationalId?Life.parseNationalId(p.nationalId):{};
+      people.push({role,profile:{name:p.name,birth:p.birth||rc.birth,sex:p.sex||rc.sex,height:p.height,weight:p.weight,work:p.job,sport:p.sportName,smoker:p.smoker===true?true:undefined}});
+    }
+    if(data){
+      for(const p of Life.active(data).slice(1))append(p,'Partner / partnerka');
+      for(const p of data.children||[])append(p,'Dítě');
+    }
+    return people.map(entry=>({...entry,key:JSON.stringify([entry.role,entry.profile.name||'',entry.profile.birth||''])}));
+  }
   function open(clientId,caseId) {
     crmExtraModal('healthForms','Univerzální zdravotní dotazník',`<p><a id="healthPreview" target="_blank" rel="noopener">Otevřít náhled dotazníku</a></p><label class="field">Klient<select id="healthClient"><option value="">Vyberte klienta</option>${state.clients.map(c=>`<option value="${esc(c.id)}">${esc(clientName(c))}</option>`).join('')}</select></label>
     <label class="field">Obchodní případ<select id="healthCase"></select></label><fieldset id="healthPeople" hidden><legend>Koho zahrnout do zdravotního dotazníku</legend><p id="healthVariant" hidden></p><div id="healthChoices"></div></fieldset><details><summary>Rozsah pro děti podle návrhu NN</summary><label class="field">Do 15 let<select id="healthNNChild"><option value="">Společný dětský dotazník</option><option value="child">NN · otázky 1–6</option><option value="childInfo">NN · pouze údaje a souběžné pojištění</option></select></label><label class="field">15–17 let<select id="healthNNTeen"><option value="">Společný dětský dotazník</option><option value="base">NN · základní otázka</option><option value="short">NN · základní otázka a otázky 1–4</option><option value="full">NN · celý rozsah</option></select></label></details><label><input id="healthPrefill" type="checkbox" checked> Předvyplnit osobní údaje z CRM</label><p><button class="btn primary" id="healthPrepare">Připravit osobní odkaz</button></p><p role="status" id="healthMessage"></p>`);
     const client=byId('healthClient'), cases=byId('healthCase'), fill=byId('healthPrefill'), btn=byId('healthPrepare');
     client.value=clientId || '';
     let people=[];
-    function receivedLife(c){
-      const records=(c.clientForms||[]).filter(r=>r.formId==='life');
-      const latest=rows=>rows.flatMap(r=>r.responses||[]).filter(x=>x.data?.adults).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0]?.data;
-      const linked=records.filter(r=>cases.value && String(r.opportunityId)===cases.value);
-      return latest(linked) || latest(records) || c.lifeInsurance?.data;
-    }
-    function ownerProfile(c,adult) {
-      const identity=CrmLife.identity(c);
-      const history=(c.clientForms||[]).flatMap(r=>r.responses||[]).filter(r=>r.intake?.person).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)));
-      const normalize=v=>String(v||'').trim().toLocaleLowerCase().split(/\s+/).sort().join(' ');
-      const known=[identity.name,clientName(c)].map(normalize);
-      const prior=history.find(r=>known.includes(normalize(r.intake.person.name)))?.intake.person || {};
-      const person= !adult.name || known.includes(normalize(adult.name)) ? adult : {};
-      return {name:identity.name||clientName(c),birth:identity.birth||person.birth||prior.birth,sex:identity.sex||person.sex||prior.sex,height:person.height||prior.height,weight:person.weight||prior.weight,doctor:prior.doctor,work:person.job||prior.work,sport:person.sportName||prior.sport,smoker:person.smoker===true};
-    }
     function renderPeople(){
       const c=findClient(client.value), group=byId('healthPeople'), list=byId('healthChoices'), variant=byId('healthVariant');
       list.replaceChildren();people=[];group.hidden=!c;
       if(c){
-        const data=receivedLife(c), chosen=state.opportunities.find(o=>String(o.clientId)===client.value && String(o.id)===cases.value)?.lifeVariant;
+        const opportunity=state.opportunities.find(o=>String(o.clientId)===client.value && String(o.id)===cases.value);
+        const chosen=opportunity?.lifeVariant;
         variant.hidden=!chosen;variant.textContent=chosen?'Vybraná varianta · '+chosen:'';
-        people.push({role:'Klient',profile:ownerProfile(c,data?.adults?.[0]||{})});
-        function append(p,role){
-          const rc=p.nationalId?Life.parseNationalId(p.nationalId):{};
-          people.push({role,profile:{name:p.name,birth:p.birth||rc.birth,sex:p.sex||rc.sex,height:p.height,weight:p.weight,work:p.job,sport:p.sportName,smoker:p.smoker===true}});
-        }
-        if(data){
-          for(const p of Life.active(data).slice(1))append(p,'Partner / partnerka');
-          for(const p of data.children||[])append(p,'Dítě');
-        }
+        people=candidates(c,cases.value);
         for(const [index,entry] of people.entries()){
           const label=document.createElement('label'),box=document.createElement('input');
-          box.type='checkbox';box.value=index;box.checked=index===0;box.onchange=preview;
+          box.type='checkbox';box.value=index;box.checked=opportunity?.lifeInsuredPeople?opportunity.lifeInsuredPeople.includes(entry.key):index===0;box.onchange=preview;
           label.style.display='block';label.append(box,' '+entry.role+' · '+(entry.profile.name||'Jméno neuvedeno'));list.append(label);
         }
       }
@@ -64,7 +70,9 @@ window.CrmHealthForms = (() => {
     }
     function preview(){
       const c=findClient(client.value),a=byId('healthPreview');
-      btn.disabled=!c||!profiles().length;
+      const count=profiles().length;
+      btn.disabled=!c||!count||count>7;
+      byId('healthMessage').textContent=count>7?'Jeden odkaz může zahrnout nejvýše sedm osob.':'';
       if(c && btn.disabled)a.removeAttribute('href');else a.href=link(c,{preview:'1'}).href;
     }
     function render(){
@@ -151,7 +159,7 @@ window.CrmHealthForms = (() => {
       .filter(q=>!risksOnly || (q.group!=='insurance' && a.answers[q.id].value==='yes'));
     if(risksOnly && !rows.length) return '';
     const p=a.person;
-    const profile=risksOnly?'':`<p>Věk ${esc(p.age)} · ${p.sex==='female'?'Žena':'Muž'} · ${esc(p.height)} cm · ${esc(p.weight)} kg</p><p>Lékař · ${esc(p.doctor)}</p>${p.work?'<p>Povolání · '+esc(p.work)+'</p>':''}${p.sport?'<p>Sport · '+esc(p.sport)+'</p>':''}`;
+    const profile=risksOnly?'':`<p>Věk ${esc(p.age)} · ${p.sex==='female'?'Žena':'Muž'} · ${esc(p.height)} cm · ${esc(p.weight)} kg</p><p>Lékař · ${esc([p.doctor,p.doctorContact].filter(Boolean).join(' · '))}</p>${p.work?'<p>Povolání · '+esc(p.work)+'</p>':''}${p.sport?'<p>Sport · '+esc(p.sport)+'</p>':''}`;
     return `<h4>${esc(p.name)} · ${esc(HealthForms[a.insurer].name)}</h4><small>${esc(a.edition)}</small>${profile}<ul>${rows.map(q=>{const v=a.answers[q.id];return `<li><strong>${esc(q.label)}</strong> · ${v.value==='yes'?'Ano':v.sectionNegative?'Ne (odpověď za oblast)':'Ne'}${v.detail?'<p style="white-space:pre-wrap">'+esc(v.detail)+'</p>':''}</li>`;}).join('')}</ul>`;
   }
   function familyAnswers(c){
@@ -213,5 +221,5 @@ window.CrmHealthForms = (() => {
     const body=HealthIntake.valid(a,r)?answerView(a,false):'<p>Interaktivní odpovědi nejsou k dispozici.</p>';
     crmExtraModal('healthUnmatched','Přijatý zdravotní dotazník','<p>V tomto CRM chybí původní osobní odkaz. Odpověď nemá přiřazenou klientskou kartu.</p>'+body);
   }
-  return {open,detail,accept,status,model,unmatched,familyView};
+  return {candidates,open,detail,accept,status,model,unmatched,familyView};
 })();

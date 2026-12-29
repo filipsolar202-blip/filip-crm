@@ -57,8 +57,8 @@ window.LifeCase = (() => {
   function offer(id){
     const o=state.opportunities.find(x=>same(x.id,id)),c=o&&findClient(o.clientId);
     if(!c)return;
-    const offers=o.lifeOffers||[];
-    crmExtraModal('lifeOffer','Nabídka životního pojištění',`<p>${esc(clientName(c))} · ${esc(o.product||o.category)}</p><label class="field">Nabízené varianty<textarea id="lifeOfferText"></textarea></label><label class="field">Další kontakt<input id="lifeOfferNext" type="date" min="${today()}" required></label><div class="actions"><button id="lifeOfferDraft" class="btn">Připravit e-mail</button><button id="lifeOfferSent" class="btn primary">Potvrdit odeslání nabídky</button></div>${offers.length?`<p>Poslední nabídka · ${esc(offers.at(-1).date)} · ${esc(offers.at(-1).text)}</p><label class="field">Varianta vybraná klientem<input id="lifeChoice" value="${esc(o.lifeVariant||'')}"></label><button id="lifeChosen" class="btn">Uložit výběr a připravit zdravotní dotazník</button>`:''}`);
+    const offers=o.lifeOffers||[], people=CrmHealthForms.candidates(c,o.id);
+    crmExtraModal('lifeOffer','Nabídka životního pojištění',`<p>${esc(clientName(c))} · ${esc(o.product||o.category)}</p><label class="field">Nabízené varianty<textarea id="lifeOfferText"></textarea></label><label class="field">Další kontakt<input id="lifeOfferNext" type="date" min="${today()}" required></label><div class="actions"><button id="lifeOfferDraft" class="btn">Připravit e-mail</button><button id="lifeOfferSent" class="btn primary">Potvrdit odeslání nabídky</button></div>${offers.length?`<p>Poslední nabídka · ${esc(offers.at(-1).date)} · ${esc(offers.at(-1).text)}</p><label class="field">Varianta vybraná klientem<input id="lifeChoice" value="${esc(o.lifeVariant||'')}"></label><fieldset id="lifeInsured"><legend>Pojištěné osoby ve vybrané variantě</legend>${people.map((p,i)=>`<label class="field"><span><input type="checkbox" value="${i}" ${(o.lifeInsuredPeople?o.lifeInsuredPeople.includes(p.key):i===0)?'checked':''}> ${esc(p.role)} · ${esc(p.profile.name)}</span></label>`).join('')}</fieldset><button id="lifeChosen" class="btn">Uložit výběr a připravit zdravotní dotazník</button>`:''}`);
     const value=()=>val('lifeOfferText').trim();
     byId('lifeOfferDraft').onclick=()=>{if(!value())return alert('Doplňte nabízené varianty.');prepareClientEmail(c,{externalTracking:true,subject:'Nabídka životního pojištění',body:'Dobrý den,\n\nzasílám Vám nabídku životního pojištění.\n\n'+value()+'\n\nProsím dejte mi vědět, která varianta Vám vyhovuje.'});};
     byId('lifeOfferSent').onclick=()=>{
@@ -72,9 +72,13 @@ window.LifeCase = (() => {
     if(offers.length)byId('lifeChosen').onclick=()=>{
       const choice=val('lifeChoice').trim();if(!choice)return alert('Uveďte vybranou variantu.');
       const before=structuredClone(state);
+      const selected=[...byId('lifeInsured').querySelectorAll('input:checked')].map(el=>people[Number(el.value)].key);
+      if(!selected.length)return alert('Vyberte pojištěné osoby.');
+      if(selected.length>7)return alert('Jeden dotazník může zahrnout nejvýše sedm osob.');
       if(o.lifeVariant!==choice)(o.history||=[]).push({d:today(),t:'Vybrána varianta · '+choice});
       const follow=state.activities.find(a=>same(a.id,offers.at(-1).reminderId));if(follow)follow.completed=true;
       o.lifeVariant=choice;
+      o.lifeInsuredPeople=selected;
       if(!persist()){state=before;return;}
       closeModal('lifeOffer');CrmHealthForms.open(c.id,o.id);
     };

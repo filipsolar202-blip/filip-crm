@@ -656,3 +656,9 @@ window.HealthQuestions = {
   const questions=[...previous.questions,{id:'childOtherHistory',group:'pediatric',label:'Mělo dítě od narození ještě jinou nemoc, potíže nebo zákrok, případně má doporučenou či plánovanou léčbu, kterou jste dosud neuvedli?'}];
   HealthQuestions.shared={...previous,version:'Společný poradenský dotazník · dětská část 2',questions,previous};
 }
+
+{
+  const previous=HealthQuestions.shared;
+  HealthQuestions.shared={...previous,previous,version:'Společný dotazník · osobní údaje 3',
+    doctorContactRequired:true,questions:previous.questions.map(q=>q.id==='smoke'?{...q,label:'Kouříte?',prompt:''}:q)};
+}

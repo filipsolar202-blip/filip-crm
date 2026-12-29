@@ -5,7 +5,7 @@
   const preview=key==='shared' && params.get('preview')==='1';
   if(!preview && (!FormContext.direct || params.has('meeting') || !(Number(params.get('expires'))>Date.now()))) return;
   const fields=['name','age','sex','height','weight','doctor','work','sport'];
-  if(key==='shared'){fields.push('birth');get('healthBirth').hidden=false;}
+  if(key==='shared'){fields.push('birth','doctorContact');get('healthBirth').hidden=false;}
   function person(){
     const p=Object.fromEntries(fields.map(k=>[k,form.elements[k].disabled?'':form.elements[k].value.trim()]));
     const range=params.get(+p.age<15?'nnChild':'nnTeen');
@@ -25,20 +25,21 @@
   get('nnProfile').hidden=!(nn || key==='shared');
   form.elements.doctor.required=true;
   if (key==='shared') {
-    form.elements.doctor.closest('label').firstChild.textContent='Praktický lékař – jméno, adresa včetně PSČ, telefon a měsíc a rok poslední návštěvy';
+    get('insurer').hidden=true;get('source').parentElement.hidden=true;get('doctorContactRow').hidden=false;form.elements.doctorContact.required=true;
   }
   const blocks=new Map();
   const groups=key==='shared'?HealthSections(get('questions'),new Map(HealthQuestions[key].questions.map(q=>[q.id,q])),update):null;
   let injuries;
   for(const q of HealthQuestions[key].questions) {
     const box=document.createElement('fieldset'), legend=document.createElement('legend');
-    legend.textContent=q.label;box.append(legend);
+    const smoking=key==='shared' && q.id==='smoke';
+    legend.textContent=smoking?'Kouříte?':q.label;box.append(legend);
     if(q.hint){const hint=document.createElement('p');hint.textContent=q.hint;box.append(hint);}
     for(const [v,label] of [['no','Ne'],['yes','Ano']]){
       const wrap=document.createElement('label'),input=document.createElement('input');
       input.type='radio';input.name=q.id;input.value=v;input.required=true;
-      wrap.append(input,' '+label);box.append(wrap);
-      input.onchange=()=>{answers[q.id]={value:v,detail:''};details.value='';if (q.id==='injury' && v==='yes') injuries.collect();update();};
+      wrap.append(input,' '+(smoking?(v==='yes'?'Kuřák':'Nekuřák'):label));box.append(wrap);
+      input.onchange=()=>{answers[q.id]={value:v,detail:smoking && v==='yes'?'Kuřák':''};details.value='';if (q.id==='injury' && v==='yes') injuries.collect();update();};
     }
     const follow=document.createElement('div'), prompt=document.createElement('p'), details=document.createElement('textarea');
     prompt.style.whiteSpace='pre-line';prompt.textContent=q.prompt||'Popište obtíže nebo okolnosti, kdy nastaly, průběh léčby a současný stav.';
@@ -54,7 +55,27 @@
       injuries=HealthInjuries(follow,text=>{if(answers.injury?.value==='yes') answers.injury.detail=text;});
     }
     const section=groups?.byQuestion.get(q.id);
-    blocks.set(q.id,{box,follow,details,section,history});(section?.body||get('questions')).append(box);
+    blocks.set(q.id,{box,follow,details,section,history});(smoking?get('habitsStart'):section?.body||get('questions')).append(box);
+    if(smoking)get('habitsStart').prepend(box);
+  }
+  if(groups){
+    const panels=[...get('questions').querySelectorAll(':scope > fieldset')];
+    for(const box of panels){
+      const habits=box.querySelector('[name=area_habits]');
+      if(habits){get('habitsStart').append(box);continue;}
+      const panel=document.createElement('details'),heading=document.createElement('summary'),progress=document.createElement('small');
+      heading.append(box.querySelector('legend').textContent,progress);panel.append(heading);box.before(panel);panel.append(box);
+      panel.className='health-panel';
+      function refreshPanel(){
+        panel.hidden=box.hidden;
+        const pending=[...box.elements].filter(el=>el.willValidate && !el.validity.valid);
+        progress.textContent=pending.length?'K vyplnění':'Vyplněno';
+      }
+      new MutationObserver(refreshPanel).observe(box,{attributes:true,subtree:true,attributeFilter:['disabled','hidden']});
+      form.addEventListener('input',refreshPanel);
+      refreshPanel();
+    }
+    form.addEventListener('invalid',e=>{const panel=e.target.closest('.health-panel');if(panel)panel.open=true;},true);
   }
   const pediatric=key==='shared' && HealthQuestions.shared.pediatric;
   const declarationText=form.elements.truth.closest('label').querySelector('span');
@@ -70,7 +91,7 @@
         if(active.has(id) && section?.choice==='no')answers[id]={value:'no',detail:'',sectionNegative:true};
       }
       if(!box.hidden && answers[id]?.sectionNegative)delete answers[id];
-      details.disabled=follow.hidden=answers[id]?.value!=='yes';
+      details.disabled=follow.hidden=answers[id]?.value!=='yes' || key==='shared' && id==='smoke';
       if(history){
         if(follow.hidden && !history.root.disabled)history.reset();
         history.root.disabled=follow.hidden;
@@ -83,7 +104,7 @@
     const age=form.elements.age;
     if(pediatric){
       const known=/^\d{1,3}$/.test(age.value),child=known && Number(age.value)<18;
-      form.elements.doctor.closest('label').firstChild.textContent=child?'Dětský praktický lékař – jméno a adresa ordinace včetně PSČ. Pro Generali uveďte lékaře na území ČR. Doplňte měsíc a rok poslední návštěvy. Telefon a e-mail připište, pokud je znáte.':'Praktický lékař – jméno, adresa včetně PSČ, telefon a měsíc a rok poslední návštěvy';
+      form.elements.doctor.closest('label').firstChild.textContent=child?'Jméno dětského praktického lékaře':'Jméno praktického lékaře';
       const work=form.elements.work;
       work.closest('label').hidden=work.disabled=!known||child;
       const sport=form.elements.sport;
@@ -112,13 +133,14 @@
 
   if(preview){get('instructions').textContent='Náhled dotazníku. Otázky si můžete vyzkoušet. Pro odeslání použijte osobní odkaz klienta.';form.querySelector('button.primary').hidden=true;}
   form.elements.age.oninput=form.elements.sex.onchange=update;update();
-  if(profile.smoker===true && HealthIntake.questions(key,scope,person(),answers).some(q=>q.id==='smoke')){
-    groups?.byQuestion.get('smoke')?.radios[1].click();form.querySelector('input[name=smoke][value=yes]')?.click();
+  if(typeof profile.smoker==='boolean' && HealthIntake.questions(key,scope,person(),answers).some(q=>q.id==='smoke')){
+    form.querySelector('input[name=smoke][value='+(profile.smoker?'yes':'no')+']')?.click();
   }
   const member=key==='shared' && params.get('member')==='1' && parent!==window;
   const frames=[];
   const primary=form.querySelector('button.primary');
   if(member){
+    document.querySelector('h1').hidden=true;
     primary.hidden=true;
     form.elements.birth.required=true;
     get('instructions').textContent='Vyplňte jméno a datum narození této osoby podle údajů v prvním dotazníku. Na závěr potvrďte odpovědi za tuto osobu.';
@@ -132,7 +154,7 @@
       heading.textContent=seed?.name?'Pojištěná osoba · '+seed.name:'Další pojištěná osoba';remove.type='button';remove.textContent='Odebrat tuto osobu';frame.title=heading.textContent;
       frame.style.cssText='width:100%;height:65vh;border:1px solid #bbb';
       const url=new URL(location.href),hash=new URLSearchParams(url.hash.slice(1));hash.delete('members');hash.delete('profile');if(seed)hash.set('profile',JSON.stringify(seed));hash.set('member','1');url.hash=hash;
-      frame.src=url.href;frames.push(frame);section.append(heading,remove,frame);add.before(section);add.disabled=frames.length>=6;
+      frame.src=url.href;frames.push(frame);section.append(heading);if(!seed)section.append(remove);section.append(frame);add.before(section);add.disabled=frames.length>=6;
       remove.onclick=()=>{if(!confirm('Odebrat tuto osobu a její rozepsané odpovědi?'))return;frames.splice(frames.indexOf(frame),1);section.remove();add.disabled=false;};
     }
     add.onclick=()=>addPerson(null);

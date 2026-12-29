@@ -41,6 +41,7 @@ window.HealthIntake = (() => {
     if (!['name','age','sex','height','weight','doctor','work','sport'].every(k=>typeof p[k]==='string' && p[k].length<=500) ||
         !p.name.trim() || !/^\d{1,3}$/.test(p.age) || +p.age>120 || !['male','female'].includes(p.sex) ||
         !(+p.height>0 && +p.height<=300 && +p.weight>0 && +p.weight<=700)) return false;
+    if(editionFor(a.insurer,a.edition).doctorContactRequired && (!p.doctor.trim() || typeof p.doctorContact!=='string' || !p.doctorContact.trim() || p.doctorContact.length>500))return false;
     if(a.insurer==='nn' && (!Object.hasOwn(scopes,a.scope) || a.scope.startsWith('child')!==(Number(p.age)<15))) return false;
     const active=questions(a.insurer,a.scope,p,a.answers,a.edition);
     return Object.keys(a.answers).length===active.length && active.every(q=>{
