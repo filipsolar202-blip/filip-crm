@@ -585,6 +585,36 @@
       }
       if(old&&(old.status!=='accepted'||entry.status==='unchanged')){entry.status=old.status;entry.reason=old.status==='pending'?entry.reason+' Již provedená rozhodnutí jsou zachována.':'Stejné údaje u nezměněné pozice již byly zkontrolovány. Rozhodnutí je zachováno v historii.';entry.resolvedAt=old.resolvedAt;entry.fieldDecisions=copy(old.fieldDecisions||{});}
     });
+    // A fully transferred holding is not a new purchase for the former owner.
+    // Require both reviewed legs, a zero balance, and one existing destination lot.
+    if(parsed.provider==='avant'&&!batch.errors.length){
+      for(const entry of batch.entries){
+        const r=entry.incoming;
+        if(!entry.newPosition||entry.status!=='pending'||!entry.canAccept||r.transactionType!=='Platba'||!(r.units>0)||r.errors.length)continue;
+        const group=batch.entries.filter(e=>e.isin===entry.isin&&!e.incoming.missing);
+        const own=group.filter(e=>same(e.clientId,entry.clientId));
+        if(own.length!==2)continue;
+        const out=own.find(e=>e!==entry),a=out?.incoming;
+        if(!a||!retained(out)||a.transactionType!=='Převod'||a.errors.length||!near(a.units,-r.units,.000001)||
+          !near(a.current,-r.current)||a.valuationDate!==r.valuationDate||a.emissionDate<r.emissionDate)continue;
+        const inbound=group.filter(e=>e.clientId!=null&&!same(e.clientId,entry.clientId)&&e.incoming.transactionType==='Převod'&&
+          e.incoming.emissionDate===a.emissionDate&&near(e.incoming.units,r.units,.000001)&&near(e.incoming.amount,-a.amount)&&
+          near(e.incoming.current,r.current)&&e.incoming.valuationDate===r.valuationDate);
+        if(inbound.length!==1||!retained(inbound[0])||inbound[0].incoming.errors.length)continue;
+        const to=inbound[0].incoming,dest=source.clients.find(c=>same(c.id,inbound[0].clientId));
+        const from=source.clients.find(c=>same(c.id,entry.clientId));
+        const active=(source.investmentRecords||[]).filter(o=>!o.portfolioReplacedBy&&recordIsin(o)===r.isin);
+        if(!dest||!from||active.some(o=>recordOwner(o,from,r)))continue;
+        const match=active.filter(o=>{
+          const b=recordBasis(o);
+          return recordOwner(o,dest,to)&&b.transactionType==='Platba'&&near(b.units,r.units,.000001)&&
+            near(b.amount,r.amount)&&b.emissionDate===r.emissionDate&&b.paymentDate===r.paymentDate;
+        });
+        if(match.length!==1)continue;
+        entry.status='unchanged';entry.canAccept=false;entry.closedTransfer=true;
+        entry.reason='Celý nákup byl převeden. Obě strany převodu souhlasí a příjemce už má pozici v CRM.';
+      }
+    }
     return batch;
   }
 

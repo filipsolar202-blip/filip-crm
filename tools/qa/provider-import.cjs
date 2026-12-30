@@ -604,6 +604,61 @@ const fixture = {
     assert.ok((await resolve(laterIssue.id,laterIssue.entries[0].id,'keep')).ok);
     assert.equal(await page.evaluate(()=>providerImportPending().length),0);
     assert.equal(await page.evaluate(()=>state.providerImports.length),2,'both statements stay accessible');
+    // A transfer can close an earlier lot only after both legs have been reviewed.
+    const recipient={Investor:'QA Beta Investor','RČ':'9102020003'};
+    const transfer={'Typ transakce':'Převod','Datum připsání platby/datum podání žádosti o odkup':'2025-03-01',
+      'Datum emise/zpětného odkupu':'2025-03-01'};
+    const outgoing=avant({...transfer,Pokyn:'8101','Čistá investice':-100000,
+      'Počet vydaných CP/Počet odkupovaných CP':-1000,'Aktuální hodnota investice':-120000});
+    const incoming=avant({...transfer,...recipient,Pokyn:'8102'});
+    await reset({investmentRecords:[legacy({...recipient,ClientID:'2'})]});
+    const beforeReview=await build([avant(),outgoing,incoming]);
+    assert.equal(beforeReview.entries[0].status,'pending');
+    assert.ok((await commit(beforeReview)).ok);
+    for(const entry of beforeReview.entries.filter(e=>e.incoming.transactionType==='Převod')){
+      assert.ok((await resolve(beforeReview.id,entry.id,'keep')).ok);
+    }
+    const transferRevalued=[avant(),outgoing,incoming].map(r=>({...r,'Poslední schválená hodnota do':'2026-10-31',
+      'Poslední schválená hodnota CP':125,'Aktuální hodnota investice':Math.sign(r['Čistá investice'])*125000}));
+    assert.ok((await build(transferRevalued)).entries[0].closedTransfer);
+    assert.equal((await build(transferRevalued.slice(0,2))).entries[0].status,'pending');
+    assert.equal((await build([...transferRevalued.slice(0,2),{...transferRevalued[2],'Čistá investice':99999}])).entries[0].status,'pending');
+
+    // Synthetic PDF text items, including a split date, a delayed issue and a retail class.
+    await reset({investmentRecords:[legacy({'Investiční společnost':'Codya',_providerClientId:1,_codyaAccount:'12345678',
+      'Datum připsání platby':'2024-09-04','Čistá investice':100,'Datum emise':'','Stav scénáře':'Čeká',
+      'Počet vydaných CP':0,'Upisovací hodnota':0,'Aktuální hodnota investice':0})]});
+    const pdfChecks=await page.evaluate(({isin,retail})=>{
+      const {parse,plan,apply}=CrmCodyaPdf;
+      const fields=['CODYA investiční společnost','Investor:','QA Alfa Investor','Číslo Smlouvy:','12345678'];
+      const tokens=['VÝPIS Z MAJETKOVÉHO ÚČTU',...fields,'Výpis ze dne:','30. 12. 2024',
+        isin,'CZK','100','1,2500','30. 11.','2024','125,00','CELKEM','CZK','125,00'];
+      const balance=parse(tokens);
+      const tx=parse(['VÝPIS TRANSAKCÍ',...fields,'Přehled za období:','od 1. 1. 2024 do 30. 12. 2024','FOND:','QA','ISIN:',isin,
+        'NÁKUP','4. 9. 2024','22. 12. 2024','100','1,0000','0,00','100,00','CZK',
+        'REALIZOVANÉ NÁKUPY CELKEM:','0,00','100,00','CZK','REALIZOVANÉ PRODEJE CELKEM:','0,00','0,00','CZK']);
+      const rejects=fn=>{try{fn();return false;}catch{return true;}};
+      const docs=[balance,tx].map((d,i)=>({...d,original:{digest:'qa'+i,name:'qa.pdf',type:'application/pdf'}}));
+      const p=plan(state,docs), stale=structuredClone(state);
+      stale.investmentRecords[0]['Čistá investice']=101;
+      const result={
+        badTotal:rejects(()=>parse([...tokens.slice(0,-1),'124,00'])),
+        nameMismatch:rejects(()=>plan(state,[balance,{...balance,investor:'QA Beta Investor'}])),
+        stale:rejects(()=>apply(stale,p,docs)),unissued:plan(state,[balance]).issues.length,
+        needsBinding:plan(state,[{...balance,account:'11111111'}]).bindings.length,
+        unknown:plan(state,[{...balance,investor:'QA Beta Investor'}]).issues.length,
+        changed:apply(state,p,docs),again:apply(state,plan(state,docs),docs),
+        value:invValuation(state.investmentRecords[0],state).value,
+        emission:state.investmentRecords[0]['Datum emise'],documents:state.clients[0].documents.length,
+        old:plan(state,[{...balance,rows:[{...balance.rows[0],valuation:'2024-10-31'}]}]).changes.length
+      };
+      state.investmentSnapshots.push({id:'s',company:'Codya',clientId:1,isin:retail,quantity:10,current:10,
+        invested:10,purchaseDate:'2024-01-01',_codyaAccount:'12345678'});
+      const opf=plan(state,[{...balance,rows:[...balance.rows,{...balance.rows[0],isin:retail,units:10,current:12.5}]}]);
+      return {...result,area:opf.changes[0].area,retail:opf.changes[0].after.current};
+    },{isin:ISIN,retail:OTHER_ISIN});
+    assert.deepEqual(pdfChecks,{badTotal:true,nameMismatch:true,stale:true,unissued:1,needsBinding:1,unknown:1,
+      changed:true,again:false,value:125,emission:'2024-12-22',documents:2,old:0,area:'investice',retail:12.5});
     assert.deepEqual(errors,[],'no JavaScript errors in the isolated CRM');
     assert(dialogs.every(message=>/Uložení se nezdařilo/.test(message)),'only deliberately simulated persistence failures may show a dialog: '+JSON.stringify(dialogs));
     console.log('PASS: Avant/Codya parsing and source dates, identity/class/transaction isolation, protected manual values, reviewed new positions, idempotence, stale-preview and persistence rollback, redemption value vs cash, real XLSX UI, client/field warnings, keyboard and mobile review.');

@@ -183,6 +183,7 @@
   function providerImportHistory(value){ui.history=value;ui.page=0;if(ui.draft)renderPreview();else renderReviews();}
   function providerImportDownload(id,index){
     const file=state.providerImports?.find(b=>same(b.id,id))?.originalFiles?.[index];
+    if(file?.documentId&&file.clientId!=null)return CrmLibrary.download(file.clientId,file.documentId);
     if(!file || !/^data:application\/octet-stream;base64,/.test(file.dataUrl))return;
     const link=document.createElement('a');link.download=file.name;link.href=file.dataUrl;link.click();
   }
