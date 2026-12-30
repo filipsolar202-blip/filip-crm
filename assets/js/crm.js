@@ -3359,12 +3359,16 @@ function renderNotes() {
   const el = byId('notesList');
   if (!el) return;
   const q = norm(val('noteSearch'));
-  let rows = (state.notes || []).filter(n => !q || norm(noteSearchText(n)).includes(q)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rows = (state.notes || []).filter(n => !CrmIdeas.inNotebook(n) && (!q || norm(noteSearchText(n)).includes(q)));
+  const notebook = CrmIdeas.notebookSummary(val('noteSearch'));
+  if (notebook) rows.push(notebook);
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const topics = new Set(rows.flatMap(noteTags).map(norm).filter(Boolean)),
     clientRows = rows.filter(n => n.clientId).length;
   const m = byId('noteMetrics');
   if (m) m.innerHTML = `<div class="metric"><span class="note">Poznámek</span><b>${num(rows.length)}</b></div><div class="metric"><span class="note">Štítků ve výběru</span><b>${num(topics.size)}</b></div><div class="metric"><span class="note">Vazba na klienta</span><b>${num(clientRows)}</b></div><div class="metric"><span class="note">Hledání</span><b>${q ? esc(val('noteSearch')) : 'vše'}</b></div>`;
   el.innerHTML = `<thead><tr><th>Název</th><th>Datum</th><th>Klient / téma</th><th>Štítky</th><th>Typ</th><th></th></tr></thead><tbody>${rows.map(n => {
+    if (n === notebook) return `<tr data-idea-notebook><td><button class="note-title-btn" onclick="CrmIdeas.openNotebook()">▧ ${esc(n.title)}</button></td><td>${esc(n.date)}</td><td>Rozvoj firmy</td><td><span class="chip">Nápady</span></td><td><span class="badge blue">Souhrn</span></td><td><button class="btn slim" onclick="CrmIdeas.openNotebook()">Otevřít</button></td></tr>`;
     const c = findClient(n.clientId),
       tags = noteTags(n);
     return `<tr><td><button class="note-title-btn" onclick="openNoteViewModal(${n.id})">▧ ${esc(n.title || 'Poznámka')}</button></td><td>${esc(n.date || '')}</td><td>${c ? `<span class="badge blue">${esc(clientName(c))}</span>` : '<span class="note">bez klienta</span>'}</td><td>${tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</td><td><span class="badge blue">${esc(noteType(n))}</span></td><td><button class="icon-btn" title="Upravit poznámku" onclick="openNoteModal(${n.clientId || 'null'},${n.id})">✎</button></td></tr>`;

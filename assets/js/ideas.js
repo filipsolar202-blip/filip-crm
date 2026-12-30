@@ -4,6 +4,54 @@
 const h=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),now=()=>new Date().toISOString(), stages=['Nápad','K posouzení','Naplánováno','Rozpracováno','Hotovo','Odloženo'];
 let filter='',area='',sort='priority',query='';
 const rows=()=>state.notes.filter(n=>n.idea), find=id=>rows().find(n=>String(n.id)===String(id));
+// One live note in the notes directory. Keep each original ID for planning,
+// dashboard updates, imports and backups. Never group by a user-entered tag.
+const notebookTitle='Moje nápady a plány';
+const inNotebook=n=>!!n.idea&&!n.clientId;
+const notebookGroup=n=>/^dashboard-(day|week)-/.test(n.idea.key)?'Priority a cíle z plánu':
+  n.idea.area==='Osobní'?'Osobní nápady':'Pracovní nápady';
+const noteTime=n=>String(n.updatedAt||n.createdAt||n.date||'');
+function notebookItems(q){
+ const term=norm(q);
+ return rows().filter(n=>inNotebook(n)&&(!term||norm([notebookGroup(n),n.title,n.text,n.date,n.idea.date,
+   ...(n.idea.map?.steps||[]).map(step=>step.title)].join(' ')).includes(term)));
+}
+function notebookSummary(q){
+ const search=norm(notebookTitle).includes(norm(q))?'':q;
+ const items=notebookItems(search);
+ if(!items.length)return null;
+ const date=items.reduce((latest,n)=>noteTime(n)>latest?noteTime(n):latest,'').slice(0,10);
+ return {title:notebookTitle,tags:'Nápady',date,search};
+}
+function renderNotebook(){
+ const q=val('ideaNotebookSearch'),items=notebookItems(q).sort((a,b)=>noteTime(b).localeCompare(noteTime(a)));
+ const entry=n=>{
+   const steps=n.idea.map?.steps||[];
+   const date=String(n.date||noteTime(n)).slice(0,10);
+   const text=String(n.text||'').trim()!==String(n.title||'').trim()?n.text:'';
+   return `<li><div><strong>${h(n.title||'Nápad')}</strong> <small>${shortDate(date)}</small></div>`+
+     (text?`<p>${h(text)}</p>`:'')+
+     (steps.length?`<ul>${steps.map(s=>`<li>${s.completed?'✓':'○'} ${h(s.title)}</li>`).join('')}</ul>`:'')+'</li>';
+ };
+ byId('ideaNotebookBody').innerHTML=['Pracovní nápady','Osobní nápady','Priority a cíle z plánu'].map(label=>{
+   const group=items.filter(n=>notebookGroup(n)===label);
+   if(!group.length)return '';
+   return `<details${norm(q)?' open':''}><summary>${label} <span class="badge blue">${group.length}</span></summary><ul>${group.map(entry).join('')}</ul></details>`;
+ }).join('')||'<p class="note">Žádný nápad ani krok neodpovídá hledání.</p>';
+ byId('ideaNotebookBody').scrollTop=0;
+}
+function openNotebook(){
+ const summary=notebookSummary(val('noteSearch'));
+ if(!summary)return;
+ setVal('ideaNotebookSearch',summary.search);
+ renderNotebook();
+ openModal('ideaNotebookModal');
+}
+function leaveNotebook(toMap){
+ closeModal('ideaNotebookModal');
+ mapOpen=toMap;area='';query='';
+ showView('ideas');
+}
 function links(n){return [...state.dailyPriorities.filter(p=>p.ideaId===n.idea.key).map(p=>({p,kind:'day',done:focusPriorityStatus(p)==='Hotovo',period:p.date,date:p.completedAt||focusActivity(p)?.completedAt||''})),...state.weeklyGoals.filter(p=>p.ideaId===n.idea.key).map(p=>({p,kind:'week',done:weeklyGoalDisplayStatus(p,weeklyGoalProgress(p,p.weekKey),!!weeklyReviewFor(p.weekKey))==='Splněno',period:p.weekKey,date:p.completedAt||''}))];}
 function sync(s){let changed=false;for(const [kind,items] of [['day',s.dailyPriorities||[]],['week',s.weeklyGoals||[]]])for(const p of items){let n=s.notes.find(n=>n.idea&&n.idea.key===p.ideaId);if(!n){const key=p.ideaId||('dashboard-'+kind+'-'+p.id);n=s.notes.find(n=>n.idea?.key===key);if(!n){n={id:s.nextId++,title:p.title||'Priorita',text:p.note||p.why||'',date:p.date||p.weekKey,createdAt:p.createdAt||now(),updatedAt:p.updatedAt||now(),clientId:null,tags:'Nápady',idea:{key,area:p.category==='Osobní'?'Osobní':'Pracovní',priority:'Střední',stage:'Naplánováno',date:p.date||p.weekKey}};s.notes.push(n);}p.ideaId=key;changed=true;}
 if(p.updatedAt && p.updatedAt>n.updatedAt){n.title=p.title||n.title;n.text=p.note??p.why??n.text;n.updatedAt=p.updatedAt;changed=true;}
@@ -85,5 +133,5 @@ function importRows(data){if(data.format!=='filip-crm-ideas'||data.version!==1||
 function importText(){const texts=[...new Set(val('ideaImportText').split('\n').map(x=>x.trim()).filter(Boolean))];importRows({format:'filip-crm-ideas',version:1,notes:texts.filter(t=>!rows().some(n=>n.title===t||n.text===t)).map(t=>({title:t.slice(0,300),text:t,idea:{key:crypto.randomUUID()}}))});}
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='ideaFile'){try{importRows(JSON.parse(await t.files[0].text()));}catch(err){alert(err.message);}return;}if(t.id==='ideaArea')area=t.value;else if(t.id==='ideaStage')filter=t.value;else if(t.id==='ideaSort')sort=t.value;else return;render();});
 document.addEventListener('input',e=>{if(e.target.id==='ideaSearch'){query=e.target.value;const pos=e.target.selectionStart;render();byId('ideaSearch').focus();byId('ideaSearch').setSelectionRange(pos,pos);}});
-window.CrmIdeas={switchView,capture,checkMap,addStep,addCell,saveCell,sync,links,openPlan,render,edit,save,plan,assign,exchange,download,importText,importRows,payload,status};
+window.CrmIdeas={inNotebook,notebookSummary,openNotebook,renderNotebook,leaveNotebook,switchView,capture,checkMap,addStep,addCell,saveCell,sync,links,openPlan,render,edit,save,plan,assign,exchange,download,importText,importRows,payload,status};
 })();

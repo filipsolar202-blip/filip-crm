@@ -1,14 +1,21 @@
 # Nápady a plány
 
-V nabídce Práce → Nápady a plány je osobní zásobník. Každý záznam má název,
+V nabídce Rozvoj firmy je osobní zásobník. Každý záznam má název,
 text, oblast Pracovní/Osobní, prioritu Malá/Střední/Velká, fázi a volitelný den.
 Řadit lze podle priority, plánovaného dne nebo od nejnovějších.
 
 „Na den“ a „Na týden“ otevřou výběr data a přidají denní prioritu nebo ručně měřený týdenní cíl do
 prvního volného místa ze tří. Obsazená místa ani uzavřené týdny nepřepisuje.
-Stejný nápad nelze do stejného období přidat dvakrát. Původní poznámka zůstává
-v zásobníku i v běžných poznámkách a ukazuje návaznosti. Dokončení všech
+Stejný nápad nelze do stejného období přidat dvakrát. Původní nápad zůstává
+v zásobníku a ukazuje návaznosti. Dokončení všech
 navázaných priorit/cílů se v zásobníku zobrazí jako Hotovo.
+
+V Poznámkách se všechny nápady bez přiřazeného klienta zobrazují v jedné
+průběžné poznámce „Moje nápady a plány“. Rozbalit můžeš pracovní nápady,
+osobní nápady nebo priority a cíle z plánu. Hledání zahrnuje i text a jednotlivé
+kroky. Pro úpravu otevři z poznámky Myšlenkovou mapu nebo Týdenní plán.
+Přehled se tvoří při zobrazení a nemá vlastní kopii dat. Běžné poznámky
+zůstávají samostatné, i když jim ručně přidáš štítek Nápady.
 
 ## Práce s chatem
 

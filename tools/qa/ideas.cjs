@@ -42,5 +42,42 @@ await page.reload();await page.evaluate(()=>{showView('ideas');CrmIdeas.switchVi
 await page.getByText('Hotovo (1)',{exact:true}).click();
 assert.equal(await page.getByRole('button',{name:'Znovu otevřít krok'}).getAttribute('aria-pressed'),'true');
 assert.equal(await page.evaluate(()=>state.notes.find(n=>n.title==='Výlet').idea.area),'Osobní');
+// The note directory projects ideas into one read-only, searchable row.
+await page.evaluate(()=>{
+ state.notes.push({id:uid(),title:'Vlastní zápis',text:'Porada',tags:'Nápady',date:today()},
+   {id:uid(),title:'Zápis z jednání',clientId:42,date:today()});
+ persist();showView('notes');
+});
+const original=await page.evaluate(()=>JSON.stringify([state.notes,state.dailyPriorities,state.weeklyGoals]));
+const notebook=page.locator('#notesList [data-idea-notebook] .note-title-btn');
+assert.equal(await page.locator('#notesList tbody tr').count(),3);
+assert.equal(await page.locator('#noteMetrics b').first().innerText(),'3');
+assert.equal(await page.locator('#notesList').getByText(/Výlet|Z dashboardu|Osobní nápad/).count(),0);
+await notebook.click();
+assert.equal(await page.locator('#ideaNotebookBody details').count(),3);
+assert.equal(await page.locator('#ideaNotebookBody details[open]').count(),0);
+await page.locator('#ideaNotebookBody summary').filter({hasText:'Osobní nápady'}).click();
+assert.ok(await page.locator('#ideaNotebookBody').getByText('Výlet',{exact:true}).isVisible());
+await page.locator('#ideaNotebookSearch').fill('z dashboardu');
+assert.equal(await page.locator('#ideaNotebookBody details[open]').count(),1);
+await page.locator('#ideaNotebookModal').getByText('Zavřít',{exact:true}).click();
+await page.locator('#noteSearch').fill('vybrat misto');
+assert.equal(await page.locator('#notesList tbody tr').count(),1);
+await notebook.click();
+assert.equal(await page.locator('#ideaNotebookBody details[open]').count(),1);
+assert.ok(await page.locator('#ideaNotebookBody').getByText(/Vybrat místo/).isVisible());
+assert.equal(await page.evaluate(()=>JSON.stringify([state.notes,state.dailyPriorities,state.weeklyGoals])),original);
+await page.locator('#ideaNotebookModal').getByText('Myšlenková mapa',{exact:true}).click();
+await page.getByPlaceholder('Co mám v hlavě?').fill('Druhý nápad');
+await page.getByRole('button',{name:'Přidat myšlenku'}).click();
+await page.reload();await page.evaluate(()=>showView('notes'));
+assert.equal(await page.locator('#notesList tbody tr').count(),3);
+await page.locator('#noteSearch').fill('druhy napad');
+await notebook.click();
+assert.equal(await page.locator('#ideaNotebookBody details[open]').count(),1);
+await page.setViewportSize({width:390,height:844});
+assert.ok(await page.locator('#ideaNotebookModal').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+await page.setViewportSize({width:1440,height:1000});
+await page.locator('#ideaNotebookModal').getByText('Myšlenková mapa',{exact:true}).click();
 await page.getByRole('button',{name:'Týdenní plán'}).click();
 await page.screenshot({path:'/private/tmp/ideas-desktop.png'});await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/private/tmp/ideas-mobile.png'});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);console.log('PASS ideas import deduplication, daily/weekly planning, completion, persistence, mobile');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
