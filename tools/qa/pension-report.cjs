@@ -109,5 +109,29 @@ const baselineScript=process.env.CRM_QA_SCRIPT_REF?require('node:child_process')
  const print=await report.locator('.timeline-donut').evaluate(e=>{const r=e.getBoundingClientRect(),ring=e.querySelector('.timeline-ring').getBoundingClientRect(),mid=e.querySelector('.timeline-center').getBoundingClientRect();return {w:r.width,h:r.height,rw:ring.width,rh:ring.height,contained:mid.left>=r.left&&mid.right<=r.right&&mid.top>=r.top&&mid.bottom<=r.bottom};});assert.equal(print.rw,print.w);assert.equal(print.rh,print.h);assert.ok(print.contained);assert.equal(await report.locator('[data-report-item=pension-contract-601]').isVisible(),false);await report.screenshot({path:'/private/tmp/crm-pension-report-print.png',fullPage:true});await report.evaluate(()=>window.dispatchEvent(new Event('afterprint')));await report.emulateMedia({media:'screen'});assert.equal(await report.locator('.timeline-status').innerText(),'Aktuální hodnota');
  await report.setViewportSize({width:390,height:844});assert.ok(await report.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await report.screenshot({path:'/private/tmp/crm-pension-report-mobile.png'});await report.locator('.portfolio-timeline').screenshot({path:'/private/tmp/crm-pension-chart-mobile.png'});await report.locator('[data-report-item=pension-contract-12]').screenshot({path:'/private/tmp/crm-pension-card-mobile.png'});
  const donutCases=await page.evaluate(()=>{const funds=[{name:'A <test>',color:'#144766'},{name:'B',color:'#29afc0'},{name:'C',color:'#7080a0'}];return [[0,0,0],[10,0,0],[10,20,30],[1000000,.01,0]].map(values=>{const el=document.createElement('div');el.innerHTML=portfolioDonutSvg(funds,values);return {count:el.querySelectorAll('path').length,invalid:/NaN|Infinity|undefined/.test(el.innerHTML),text:el.textContent};});});assert.deepEqual(donutCases.map(x=>x.count),[0,1,3,2]);assert.ok(donutCases.every(x=>!x.invalid));assert.match(donutCases[1].text,/A <test>/);
- assert.deepEqual(errors,[]);console.log('PASS: contract type-specific pension visibility and disabled controls, blank nonpension fields, type switching with retained drafts, auto/life/mortgage/investment/DPS/DIP saves and reloads, no auto premium in pension AUM; pension contract/deal saves, old-value history, idempotent save, reload, rollback, no duplicates, employer/state contributions, unknown vs zero, report selection, no contract numbers, accessible SVG donut, desktop/mobile/print.');
+ // A DPS breakdown must not count the legacy combined amount twice.
+ await page.evaluate(()=>openPensionValuation('contract',602));
+ await page.locator('#pvEmployer').fill('1200');await page.locator('#pvState').fill('300');
+ assert.equal(await page.locator('#pvOther').inputValue(),'1500');
+ await page.locator('#pvDate').fill('2026-10-24');
+ await page.locator('#pensionValuationModal').getByText('Uložit hodnoty',{exact:true}).click();
+ await page.reload();
+ const split=await page.evaluate(()=>{
+   const x=pensions_pItems().find(x=>x.id===602),s=x.source,p=pensionPerformance(s);
+   const card=pensionCardHtml(x,true),previous=s.pensionValuationHistory.at(-1);
+   const statement={provider:'csps',checkedOn:'2026-10-24',ongoing:-100,transferred:599,prepaid:200};
+   pensionStoreValuation(s,{pensionStatement:statement});
+   const detailed=pensionCardHtml(x,true);
+   const count=s.pensionValuationHistory.length;
+   pensionStoreValuation(s,{pensionStatement:statement});
+   const same=count===s.pensionValuationHistory.length;
+   pensionStoreValuation(s,{pensionCurrent:10050});
+   return {p,card,previous,detailed,same,cleared:s.pensionStatement===null,unknown:pensionPerformance({pensionCurrent:100,pensionInvested:50,pensionEmployer:10}).complete};
+ });
+ assert.equal(split.p.gain,500);assert.equal(split.p.difference,2000);assert.equal(split.p.basis,9500);
+ assert.equal(split.previous.pensionEmployer,1200);assert.equal(split.previous.pensionState,300);
+ assert.match(split.card,/Přispěl zaměstnavatel/);assert.match(split.card,/Přispěl stát/);
+ assert.match(split.detailed,/převedené výnosy/);assert.match(split.detailed,/Rozdíl mezi výpočtem/);
+ assert.ok(split.same&&split.cleared&&!split.unknown);
+ assert.deepEqual(errors,[]);console.log('PASS: pension contracts and deals, history, DPS split by source, withdrawals, prepayments, legacy totals, unknown vs zero, report selection, mobile and print.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -7209,6 +7209,7 @@ function syncContractDealDefaults(forceType = false) {
   // The shared .field display rule otherwise overrides the browser's hidden style.
   pensionFields.style.display = isPension ? '' : 'none';
   pensionFields.querySelectorAll('input').forEach(input => { input.disabled = !isPension; });
+  pensionFields.querySelectorAll('[data-dps-split]').forEach(field=>{field.style.display=val('sType')==='DPS'?'':'none';});
   updateContractInvestmentPreview();
   const client = findClient(+val('sClient')),
     lead = clientLeadDefault(client);
@@ -12608,23 +12609,46 @@ function pensionCurrentValue(x, kind='contract') {
 // Pension valuations live on the existing contract/deal, not in a second portfolio.
 function pensionPerformance(source, kind='contract') {
   const number=k=>source?.[k]===null||source?.[k]===undefined||source?.[k]===''?null:parseMoney(source[k]);
-  const current=pensionCurrentValue(source,kind),invested=number('pensionInvested'),other=number('pensionOtherContributions'),withdrawn=number('pensionWithdrawn')??0;
-  const basis=invested===null?null:invested+(other??0),gain=current===null||basis===null?null:current+withdrawn-basis;
-  return {current,invested,other,withdrawn,basis,gain,pct:basis>0&&gain!==null?gain/basis*100:null,complete:other!==null};
+  const current=pensionCurrentValue(source,kind),invested=number('pensionInvested'),withdrawn=number('pensionWithdrawn')??0;
+  const employer=number('pensionEmployer'),government=number('pensionState');
+  const other=number('pensionOtherContributions')??(employer!==null&&government!==null?employer+government:null);
+  const basis=invested===null?null:invested+(other??0);
+  const difference=current===null||invested===null?null:current+withdrawn-invested;
+  const gain=difference===null?null:difference-(other??0);
+  return {current,invested,employer,government,other,withdrawn,basis,difference,gain,pct:basis>0&&gain!==null?gain/basis*100:null,complete:other!==null};
+}
+function pensionSplitInput(input) {
+  const prefix=input.id.replace(/(Employer|State)$/,'');
+  const total=byId(prefix+'Other'),employer=val(prefix+'Employer'),government=val(prefix+'State');
+  if(employer!==''&&government!==''){
+    if(!total.value||total.dataset.auto==='yes'){
+      total.value=String(Math.round((Number(employer)+Number(government))*100)/100);
+      total.dataset.auto='yes';
+    }
+  }else if(total.dataset.auto==='yes')total.value='';
 }
 function pensionReadFields(prefix) {
   const fields={Current:'pensionCurrent',Invested:'pensionInvested',Other:'pensionOtherContributions',Withdrawn:'pensionWithdrawn',Payment:'pensionMonthlyPayment'},out={};
+  if(prefix==='sPension'?val('sType')==='DPS':byId(prefix+'Employer')){
+    fields.Employer='pensionEmployer';fields.State='pensionState';
+  }
   Object.entries(fields).forEach(([id,key])=>{const raw=val(prefix+id).trim();if(raw!==''&&(!Number.isFinite(Number(raw))||Number(raw)<0))throw new Error('Částky musí být nezáporná čísla.');out[key]=raw===''?null:Number(raw);});
+  const subtotal=Math.round(((out.pensionEmployer||0)+(out.pensionState||0))*100)/100;
+  if(out.pensionOtherContributions==null&&out.pensionEmployer!=null&&out.pensionState!=null)out.pensionOtherContributions=subtotal;
+  if(out.pensionOtherContributions!=null&&out.pensionOtherContributions<subtotal)throw new Error('Součet dalších příspěvků je nižší než příspěvky zaměstnavatele a státu. Zkontroluj rozpis.');
   out.pensionValueDate=val(prefix+'Date');out.pensionStrategy=val(prefix+'Strategy').trim();
   if(out.pensionValueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(out.pensionValueDate)||Number.isNaN(Date.parse(out.pensionValueDate))))throw new Error('Zkontroluj datum ocenění.');
   return out;
 }
 function pensionFillFields(prefix,source,kind='contract') {
-  const fields={Current:'pensionCurrent',Invested:'pensionInvested',Other:'pensionOtherContributions',Withdrawn:'pensionWithdrawn',Payment:'pensionMonthlyPayment',Date:'pensionValueDate',Strategy:'pensionStrategy'};
+  const fields={Current:'pensionCurrent',Invested:'pensionInvested',Other:'pensionOtherContributions',Withdrawn:'pensionWithdrawn',Payment:'pensionMonthlyPayment',Date:'pensionValueDate',Strategy:'pensionStrategy',Employer:'pensionEmployer',State:'pensionState'};
   Object.entries(fields).forEach(([id,key])=>setVal(prefix+id,id==='Current'?(pensionCurrentValue(source,kind)??''):(source?.[key]??'')));
+  const total=byId(prefix+'Other');
+  if(total&&source?.pensionEmployer!=null&&source.pensionState!=null&&Math.abs(Number(total.value)-Number(source.pensionEmployer)-Number(source.pensionState))<.005)total.dataset.auto='yes';
 }
 function pensionStoreValuation(source,update,kind='contract') {
-  const keys=['pensionCurrent','pensionInvested','pensionOtherContributions','pensionWithdrawn','pensionMonthlyPayment','pensionValueDate','pensionStrategy'];
+  const keys=['pensionCurrent','pensionInvested','pensionOtherContributions','pensionEmployer','pensionState','pensionWithdrawn','pensionMonthlyPayment','pensionValueDate','pensionStrategy','pensionStatement'];
+  if(source.pensionStatement&&!Object.hasOwn(update,'pensionStatement')&&keys.some(k=>!['pensionStrategy','pensionMonthlyPayment'].includes(k)&&Object.hasOwn(update,k)&&(source[k]??null)!==(update[k]??null)))update={...update,pensionStatement:null};
   const snapshot=x=>Object.fromEntries(keys.map(k=>[k,k==='pensionCurrent'?(pensionCurrentValue(x,kind)??null):(x[k]??null)]));
   const before=snapshot(source),after=snapshot({...source,...update});
   if(JSON.stringify(before)!==JSON.stringify(after)){
@@ -12634,15 +12658,18 @@ function pensionStoreValuation(source,update,kind='contract') {
   }
   Object.assign(source,update);
 }
-function pensionValueFields(prefix) {
-  const input=(id,label,type='number')=>`<div class="field"><label for="${prefix+id}">${label}</label><input id="${prefix+id}" type="${type}" ${type==='number'?'min="0" step="any"':''}></div>`;
-  return `<div class="form-grid">${input('Strategy','Strategie / fond (volitelně)','text')}${input('Invested','Celkem vložil klient (Kč)')}${input('Current','Aktuální hodnota účtu (Kč)')}${input('Date','Hodnota k datu','date')}${input('Payment','Měsíční příspěvek klienta (Kč, volitelně)')}${input('Other','Stát / zaměstnavatel a další příspěvky celkem (Kč)')}${input('Withdrawn','Dosavadní výběry (Kč, volitelně)')}</div><p class="note">Vklady a výběry uváděj od začátku spoření, podle výpisu. Pokud další příspěvky neznáš, nech je prázdné; pokud nebyly, zadej 0. Měsíční platba se k majetku nepřičítá.</p>`;
+function pensionValueFields(prefix,split=true) {
+  const input=(id,label,type='number')=>{
+    const part=['Employer','State'].includes(id);
+    return `<div class="field" ${part?'data-dps-split':''}><label for="${prefix+id}">${label}</label><input id="${prefix+id}" type="${type}" ${type==='number'?'min="0" step="any"':''} ${part?'oninput="pensionSplitInput(this)"':id==='Other'?'oninput="this.dataset.auto=\'no\'"':''}></div>`;
+  };
+  return `<div class="form-grid">${input('Strategy','Strategie / fond (volitelně)','text')}${input('Invested','Celkem vložil klient (Kč)')}${input('Current','Aktuální hodnota účtu (Kč)')}${input('Date','Hodnota k datu','date')}${input('Payment','Měsíční příspěvek klienta (Kč, volitelně)')}${input('Withdrawn','Dosavadní výběry (Kč, volitelně)')}${split?input('Employer','Přispěl zaměstnavatel celkem (Kč)')+input('State','Přispěl stát celkem (Kč)'):''}${input('Other','Celkem od státu, zaměstnavatele a dalších (Kč)')}</div><p class="note">Vyplň skutečně připsané částky od začátku spoření. Prázdné pole znamená neznámou částku. Nulu zadej, pokud příspěvek nebyl. Do výpočtu vstupuje součet dalších příspěvků pouze jednou. Měsíční platba se nepřičítá.</p>`;
 }
 let pensionValuationEditing=null;
 function openPensionValuation(kind,id){
   const x=pensions_pItems().find(x=>x.kind===kind&&String(x.id)===String(id));if(!x)return;
   let modal=byId('pensionValuationModal');if(!modal){modal=document.createElement('div');modal.id='pensionValuationModal';modal.className='modal';document.body.appendChild(modal);}
-  modal.innerHTML=`<div class="modal-box"><div class="toolbar"><div><h2>Aktualizovat penzijní majetek</h2><p>${esc(x.company)} · ${esc(x.product)}</p></div><button class="btn" onclick="closeModal('pensionValuationModal')">Zavřít</button></div>${pensionValueFields('pv')}<div class="actions"><button class="btn" onclick="closeModal('pensionValuationModal');pensions_pOpenItem(pensions_pItems().find(x=>x.kind===pensionValuationEditing.kind&&String(x.id)===String(pensionValuationEditing.id)))">Správa smlouvy</button><button class="btn primary" onclick="savePensionValuation()">Uložit hodnoty</button></div></div>`;
+  modal.innerHTML=`<div class="modal-box"><div class="toolbar"><div><h2>Aktualizovat penzijní majetek</h2><p>${esc(x.company)} · ${esc(x.product)}</p></div><button class="btn" onclick="closeModal('pensionValuationModal')">Zavřít</button></div>${pensionValueFields('pv',x.type==='DPS')}<div class="actions"><button class="btn" onclick="closeModal('pensionValuationModal');pensions_pOpenItem(pensions_pItems().find(x=>x.kind===pensionValuationEditing.kind&&String(x.id)===String(pensionValuationEditing.id)))">Správa smlouvy</button><button class="btn primary" onclick="savePensionValuation()">Uložit hodnoty</button></div></div>`;
   pensionValuationEditing={kind,id};pensionFillFields('pv',x.source,kind);setVal('pvDate',x.source.pensionValueDate||today());openModal('pensionValuationModal');
 }
 function savePensionValuation(){
@@ -12656,10 +12683,46 @@ function pensionCardCss(){
   return `.pension-card{background:#fff;border:1px solid #ccdee5;border-left:5px solid #278b8b;border-radius:22px;padding:18px;margin:14px 0;color:#234366;break-inside:avoid}.pension-card .report-fund-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}.pension-card h3{margin:0 0 7px;font-size:22px;line-height:1.2}.pension-card .fund-tags{display:flex;flex-wrap:wrap;gap:7px}.pension-card .fund-tags span{background:#e8f4f3;color:#236a6d;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:750}.pension-card .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.pension-card .metrics>div{min-width:0;background:#f7fafc;border:1px solid #dbe7ed;border-radius:14px;padding:13px}.pension-card .metrics small{display:block;color:#6c849a;font-size:10px;font-weight:800;text-transform:uppercase;line-height:1.4}.pension-card .metrics b{display:block;font-size:21px;line-height:1.3;margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.pension-card .fund-note{padding:10px 12px;background:#f1f6f8;border:1px solid #dbe7ed;border-radius:10px;font-size:12px;line-height:1.5;margin:10px 0 0}.pension-card .report-transactions{margin-top:12px}.pension-card .report-transactions table{min-width:530px}.report-area-pensions .report-area-banner{background:linear-gradient(120deg,#245d70,#278b8b)}.report-area-pensions .section-sum small{color:#d0f1ed}.portfolio-summary-block.pensions{border-left:7px solid #278b8b}#pensionValuationModal .modal-box{max-width:900px}#pensionValuationModal .actions{justify-content:flex-end;margin-top:18px;flex-wrap:wrap}#pensionValuationModal .toolbar p{margin:5px 0;color:#64748b}#pensionValuationModal .note{line-height:1.5}#pensionValuationModal .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:650px){.pension-card{padding:13px}.pension-card .report-fund-head{display:block}.pension-card .report-fund-head>.btn{margin-top:12px}.pension-card .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pension-card .metrics b{font-size:18px}.pension-card h3{font-size:20px}#pensionValuationModal .form-grid{grid-template-columns:1fr}}@media print{.pension-card{padding:12px;border-radius:14px}.pension-card .report-fund-head>.btn{display:none}.pension-card .metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.pension-card .metrics>div{padding:9px}.pension-card .metrics b{font-size:16px}.pension-card .fund-note{font-size:10px}.pension-card .report-transactions table{min-width:0}.pension-card .metrics small{font-size:8px}.pension-card h3{font-size:19px}}`;
 }
 function pensionCardHtml(x,interactive=false){
-  const p=pensionPerformance(x.source,x.kind),m=v=>v==null?'Neuvedeno':clientOutput_xMoney(v),gainTitle=p.complete?'Zhodnocení':'Rozdíl proti vlastním vkladům';
+  const s=x.source,p=pensionPerformance(s,x.kind),m=v=>v==null?'Neuvedeno':clientOutput_xMoney(v);
   const metric=(label,value)=>`<div><small>${label}</small><b>${value}</b></div>`;
-  const history=Array.isArray(x.source.pensionValuationHistory)?x.source.pensionValuationHistory:[];
-  return `<article class="report-fund-detail pension-card" data-report-item="pension-${x.kind}-${x.id}"><div class="report-fund-head"><div><h3>${esc(x.product||x.type)}</h3><div class="fund-tags"><span>${esc(x.company)}</span><span>${esc(x.type)}</span>${x.source.pensionStrategy?`<span>${esc(x.source.pensionStrategy)}</span>`:''}${x.source.pensionValueDate?`<span>hodnota k ${esc(clientOutput_xDate(x.source.pensionValueDate))}</span>`:''}</div></div>${interactive?`<button class="btn primary" onclick="openPensionValuation('${x.kind}',${Number(x.id)})">Aktualizovat hodnotu</button>`:''}</div><div class="metrics">${metric('Vložil klient',m(p.invested))}${metric('Aktuální hodnota',m(p.current))}${metric(gainTitle,m(p.gain))}${metric('Celkem (%)',p.pct===null?'—':clientOutput_xPct(p.pct))}${x.source.pensionMonthlyPayment!=null?metric('Měsíční příspěvek',m(x.source.pensionMonthlyPayment)):''}${p.other!==null?metric('Další příspěvky celkem',m(p.other)):''}${p.withdrawn?metric('Vybráno celkem',m(p.withdrawn)):''}</div><p class="fund-note">${p.invested===null?'Pro orientační zhodnocení doplň celkové vlastní vklady.':p.complete?'Orientační zhodnocení od začátku spoření: hodnota účtu + výběry − vlastní a další příspěvky. Jde o celkový výsledek, nikoli roční výnosnost.':'Rozdíl zahrnuje i případné příspěvky státu a zaměstnavatele. Jejich součet není doplněn, proto nejde o čistý investiční výnos.'}</p>${interactive&&history.length?`<details class="report-transactions"><summary>Historie ocenění · ${history.length}</summary><div class="table-wrap"><table><thead><tr><th>Hodnota k</th><th>Vložil klient</th><th>Hodnota účtu</th><th>Měsíčně</th></tr></thead><tbody>${[...history].reverse().map(h=>`<tr><td>${esc(h.pensionValueDate?clientOutput_xDate(h.pensionValueDate):'Datum neuvedeno')}${h.legacy?' · původní záznam':''}</td><td>${m(h.pensionInvested)}</td><td>${m(h.pensionCurrent)}</td><td>${m(h.pensionMonthlyPayment)}</td></tr>`).join('')}</tbody></table></div></details>`:''}</article>`;
+  const history=Array.isArray(s.pensionValuationHistory)?s.pensionValuationHistory:[];
+  const dps=x.type==='DPS',statement=s.pensionStatement,confirmed=statement?.provider==='csps';
+  const date=d=>esc(clientOutput_xDate(d));
+  const pct=p.pct===null?'—':clientOutput_xPct(p.pct);
+  const heading=`<div class="report-fund-head"><div><h3>${esc(x.product||x.type)}</h3><div class="fund-tags"><span>${esc(x.company)}</span><span>${esc(x.type)}</span>
+    ${s.pensionStrategy?`<span>${esc(s.pensionStrategy)}</span>`:''}
+    ${dps&&s.startDate?`<span>Počátek spoření ${date(s.startDate)}</span>`:''}
+    ${confirmed?`<span>ČS · ověřeno ${date(statement.checkedOn)}</span>`:s.pensionValueDate?`<span>hodnota k ${date(s.pensionValueDate)}</span>`:''}
+    </div></div>${interactive?`<button class="btn primary" onclick="openPensionValuation('${x.kind}',${Number(x.id)})">Aktualizovat hodnotu</button>`:''}</div>`;
+  const cards=[metric('Aktuální hodnota',m(p.current)),metric('Vložil klient',m(p.invested))];
+  if(dps){
+    cards.push(metric('Přispěl zaměstnavatel',m(p.employer)),metric('Přispěl stát',m(p.government)));
+    if(p.other!==null&&(p.employer===null||p.government===null||Math.abs(p.other-p.employer-p.government)>.005))
+      cards.push(metric('Všechny další příspěvky',m(p.other)));
+    cards.push(metric('Rozdíl proti vlastním vkladům',m(p.difference)),metric('Zhodnocení celkem',m(p.complete?p.gain:null)),
+      metric('Zhodnocení z celkových vkladů',p.complete?pct:'—'));
+  }else{
+    cards.push(metric(p.complete?'Zhodnocení':'Rozdíl proti vlastním vkladům',m(p.gain)),metric('Celkem (%)',pct));
+    if(p.other!==null)cards.push(metric('Další příspěvky celkem',m(p.other)));
+  }
+  if(s.pensionMonthlyPayment!=null)cards.push(metric('Měsíční příspěvek klienta',m(s.pensionMonthlyPayment)));
+  if(p.withdrawn)cards.push(metric('Vybráno celkem',m(p.withdrawn)));
+  const notes=[];
+  if(confirmed&&statement.awaitingBalance)notes.push('Zůstatek zatím není k dispozici. Sjednaná měsíční platba se do majetku nezapočítává.');
+  else if(p.invested===null||p.current===null)notes.push('Pro výpočet je potřeba doložit aktuální hodnotu účtu i vlastní vklady.');
+  else if(!p.complete)notes.push('Rozdíl může zahrnovat i příspěvky státu a zaměstnavatele. Pro výpočet zhodnocení chybí jejich celková výše.');
+  else notes.push('Zhodnocení za celou dobu spoření vychází z hodnoty účtu a výběrů po odečtení všech vkladů i příspěvků. Procento se vztahuje k celkovým vkladům za celé období.');
+  if(confirmed&&!statement.awaitingBalance){
+    notes.push(`ČS uvádí průběžné výnosy ${m(statement.ongoing)} a převedené výnosy ${m(statement.transferred)}.`);
+    const gap=p.gain-statement.ongoing-statement.transferred;
+    if(Math.abs(gap)>.005)notes.push(`Rozdíl mezi výpočtem ze zůstatku a součtem vykázaných výnosů je ${m(gap)}.`);
+    if(statement.prepaid)notes.push(`Vlastní vklady již zahrnují předplatné ${m(statement.prepaid)}.`);
+    if(statement.employerAgreed&&!p.employer)notes.push('Příspěvek zaměstnavatele je sjednaný. Ve stavu účtu zatím není uvedena připsaná částka.');
+    if(!statement.employerAgreed&&p.employer)notes.push('Příspěvek zaměstnavatele už není sjednaný. Uvedená částka pochází z dřívějších plateb.');
+  }
+  if(interactive&&s.pensionReviewReason)notes.push(esc(s.pensionReviewReason));
+  const past=interactive&&history.length?`<details class="report-transactions"><summary>Historie ocenění · ${history.length}</summary><div class="table-wrap"><table><thead><tr><th>Hodnota k</th><th>Vložil klient</th>${dps?'<th>Zaměstnavatel</th><th>Stát</th>':''}<th>Hodnota účtu</th><th>Měsíčně</th></tr></thead><tbody>${[...history].reverse().map(h=>`<tr><td>${h.pensionValueDate?date(h.pensionValueDate):'Datum neuvedeno'}${h.legacy?' · původní záznam':''}</td><td>${m(h.pensionInvested)}</td>${dps?`<td>${m(h.pensionEmployer)}</td><td>${m(h.pensionState)}</td>`:''}<td>${m(h.pensionCurrent)}</td><td>${m(h.pensionMonthlyPayment)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+  return `<article class="report-fund-detail pension-card" data-report-item="pension-${x.kind}-${x.id}">${heading}<div class="metrics">${cards.join('')}</div><p class="fund-note">${notes.join(' ')}</p>${past}</article>`;
 }
 function pensions_pAmount(x) { return pensionCurrentValue(x) ?? 0; }
 function pensions_pDealAmount(d) { return pensionCurrentValue(d,'deal') ?? 0; }
